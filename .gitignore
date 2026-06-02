@@ -9,3 +9,8 @@ __pycache__
 *.bag
 /ROS2/cyclops/log/
 *.stl
+*.FCBak
+*.dxf
+*.step
+**/production/*
+**/gerbers/*
