@@ -33,10 +33,12 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 
 PERCENTILES = (5, 10, 25, 50, 75, 90)
+LEVELS: Dict[str, Tuple[float, float]] = {}
 
 
 def load_stack(pattern: str) -> Tuple[np.ndarray, float]:
     """Return (frames, saturation_level): black-subtracted float frames N x H x W."""
+    global LEVELS
     import rawpy
     paths = sorted(glob.glob(pattern))
     if len(paths) < 2:
@@ -50,6 +52,7 @@ def load_stack(pattern: str) -> Tuple[np.ndarray, float]:
             frames.append(raw - black)
             level = r.white_level - black.max()
             sat = level if sat is None else min(sat, level)
+            LEVELS[pattern] = (float(black.min()), float(r.white_level))
     return np.stack(frames), 0.98 * sat
 
 
@@ -112,6 +115,9 @@ def analyse(name: str, frames: np.ndarray, sat: float, crop: Optional[Tuple[int,
         if dark is not None:
             dark = dark[:, y:y + h, x:x + w]
     raw_h, raw_w = frames.shape[1:]
+    if abs(raw_w / raw_h - out_size[0] / out_size[1]) > 0.02:
+        print(f"WARNING {name}: raw area {raw_w}x{raw_h} has a different aspect ratio from the "
+              f"output {out_size[0]}x{out_size[1]}; did you mean to --crop it?", file=sys.stderr)
 
     sp = superpixel(frames)
     sp_ok = superpixel(saturated.astype(float)) == 0
@@ -244,6 +250,8 @@ def main():
     for name, pattern in cams.items():
         frames, sat = load_stack(pattern)
         dark = load_stack(darks[name])[0] if name in darks else None
+        black, white = LEVELS[pattern]
+        print(f"{name}: black level {black:.0f}, white level {white:.0f}", file=sys.stderr)
         results.append(analyse(name, frames, sat, crops.get(name), out_size, dark))
     report(results)
     if args.plot:
