@@ -182,7 +182,8 @@ def analyse(name: str, frames: np.ndarray, sat: float, crop: Optional[Tuple[int,
         area_fix = (rw * rh / (rout[0] * rout[1])) / (scale_x * scale_y)
         rmean, rvar = rmean / area_fix, rvar / area_fix
         rsnr = rmean / np.sqrt(np.maximum(rvar, 1e-12))
-        reg = dict(box=region, out=rout, pixels=len(rmean), dn=float(np.median(rmean)),
+        one = resample(rsp[0], *rout) / area_fix  # a single frame, to show its noise
+        reg = dict(box=region, out=rout, pixels=len(rmean), dn=float(np.median(rmean)), frame=one,
                    electrons=float(np.median(rmean) / k), snr=float(np.median(rsnr)))
 
     return dict(name=name, frames=n, raw=(raw_w, raw_h), out=(out_w, out_h), region=reg, full=full,
@@ -256,7 +257,18 @@ def show_regions(results, path):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
-    fig, axes = plt.subplots(1, len(results), figsize=(6 * len(results), 4.5), squeeze=False)
+    has_reg = any(r["region"] for r in results)
+    fig, axes = plt.subplots(2 if has_reg else 1, len(results), figsize=(6 * len(results), 9 if has_reg else 4.5),
+                             squeeze=False)
+    for ax, r in zip(axes[1] if has_reg else [], results):
+        # one frame of the region at output scale, scaled to the same mid-grey and the
+        # same display gamma for every camera: differences left are noise, not exposure
+        if r["region"]:
+            f = r["region"]["frame"]
+            ax.imshow(np.clip(f / np.median(f) * 0.18, 0, 1) ** (1 / 2.2), cmap="gray", vmin=0, vmax=1,
+                      interpolation="nearest")
+            ax.set_title(f"{r['name']} region, one frame, equal brightness (SNR {r['region']['snr']:.1f})")
+        ax.axis("off")
     for ax, r in zip(axes[0], results):
         img = np.clip(r["full"] / np.percentile(r["full"], 99.5), 0, 1) ** (1 / 2.2)  # display only
         ax.imshow(img, cmap="gray")
