@@ -16,8 +16,9 @@ The device has two buttons of different sizes. A single, quick press is all eith
 | **Short button** (the smaller one) | Power: turns the device on, and turns it off again.      |
 | **Long button** (the longer one)   | Starts a recording, and stops it again.                  |
 
-The device also has a **status light** and a **beeper**, which tell you what it is doing without having to
-look at a screen (see [Section 4](#4-lights-and-sounds)).
+The device also has a **beeper**, a **status light** that shows how a recording is going, and three
+**rear lights** on the back (power, activity and charging). Together they tell you what the device is doing
+without having to look at a screen (see [Section 4](#4-lights-and-sounds)).
 
 ---
 
@@ -26,6 +27,7 @@ look at a screen (see [Section 4](#4-lights-and-sounds)).
 ### Turning on
 
 1. Press the **short (power) button**.
+   The green power light on the back comes on, and the yellow activity light flickers as the device starts.
 2. Wait while the device starts up. This takes a little while (allow about a minute).
 3. When it is ready, it plays a short rising tune (four notes going up). The device is now idle and
    ready to record, and its Wi-Fi hotspot is available (see [Section 5](#5-connecting-to-the-web-interface)).
@@ -35,8 +37,8 @@ look at a screen (see [Section 4](#4-lights-and-sounds)).
 1. If you are recording, stop the recording first and wait for the single short beep that says it has been
    saved (see [Section 3](#3-recording-a-survey)).
 2. Press the **short (power) button** once. The device plays a falling tune and shuts itself down safely.
-3. Give it a few seconds after the tune finishes to power down before putting it away or unplugging the
-   battery.
+3. Wait until the yellow activity light has stopped flickering and the green power light has gone out
+   before putting the device away or unplugging the battery.
 
 > **Only if the device has stopped responding:** press and hold the short (power) button until it switches
 > off. This cuts the power without shutting down properly, so a recording in progress may be lost.
@@ -93,6 +95,16 @@ the web page.
 | Falling two-note "sad" sound              | Tracking lost.                                            |
 | Falling four-note tune after pressing the long button | Recording stopping: saving data, wait.       |
 | Single short high beep                    | Recording saved, device idle.                             |
+
+### Rear lights
+
+The three lights on the back of the device show its power and charging state at any time:
+
+| Light      | Meaning                                                                                   |
+|------------|-------------------------------------------------------------------------------------------|
+| **Green**  | Power: on while the device is switched on and running.                                    |
+| **Yellow** | Activity: flickers when the device reads or writes its storage, for example while starting up, saving a recording or shutting down. |
+| **Blue**   | Charging: on steadily while the battery is charging, off when charging has finished (or no charger is connected). If it **blinks**, the charger has detected a fault: unplug the charger and check the cable and power supply. |
 
 ### Status light (while recording)
 
@@ -241,7 +253,8 @@ and you can switch on these overlays:
 
 If a model has not been made yet, a yellow **Generate** button appears. Press it to start making it.
 Progress is shown in the **Output** box below the viewer, and **Abort** stops a job that is running. The
-photo and HiRes models take a long time to make, so it is best to do this with the device on charge.
+photo and HiRes models take a long time to make, so it is best to do this with the device on charge
+(the blue light on the back shows that it is charging).
 
 Viewer controls: drag to rotate, right-drag to pan, scroll or pinch to zoom. **Reset view** brings the model
 back into the middle of the screen. **Cull back faces** hides the back of the walls, which makes it easier
@@ -345,4 +358,5 @@ start that step again.
 | Status badge says "Waiting for status…" | The device is still starting up, or the page has lost contact. Wait, then reload the page. |
 | Device keeps losing track | Improve the lighting (a wide flood beam is best), move more slowly, and keep the cameras pointed at textured rock rather than into open space, water or mud. |
 | Recording doesn't appear in the list | Wait for the single beep after stopping, then press **Refresh**. |
+| Blue light blinks while charging | The charger has detected a fault. Unplug it, check the cable and power supply, and try again. |
 | Battery badge is grey | The page can't get readings from the device: check the Wi-Fi connection and reload the page. |
