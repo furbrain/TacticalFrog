@@ -9,24 +9,37 @@ tablet or laptop.
 
 ## 1. The controls
 
-The device has two buttons:
+The device has two buttons of different sizes. A single, quick press is all either of them needs.
 
-| Button           | What it does                                     |
-|------------------|--------------------------------------------------|
-| **Short button** | Turns the device on.                             |
-| **Long button**  | Starts a recording, and stops it again.          |
+| Button                            | What it does                                              |
+|-----------------------------------|-----------------------------------------------------------|
+| **Short button** (the smaller one) | Power: turns the device on, and turns it off again.      |
+| **Long button** (the longer one)   | Starts a recording, and stops it again.                  |
 
 The device also has a **status light** and a **beeper**, which tell you what it is doing without having to
 look at a screen (see [Section 4](#4-lights-and-sounds)).
 
 ---
 
-## 2. Turning the device on
+## 2. Turning the device on and off
 
-1. Press the **short button**.
+### Turning on
+
+1. Press the **short (power) button**.
 2. Wait while the device starts up. This takes a little while (allow about a minute).
 3. When it is ready, it plays a short rising tune (four notes going up). The device is now idle and
    ready to record, and its Wi-Fi hotspot is available (see [Section 5](#5-connecting-to-the-web-interface)).
+
+### Turning off
+
+1. If you are recording, stop the recording first and wait for the single short beep that says it has been
+   saved (see [Section 3](#3-recording-a-survey)).
+2. Press the **short (power) button** once. The device plays a falling tune and shuts itself down safely.
+3. Give it a few seconds after the tune finishes to power down before putting it away or unplugging the
+   battery.
+
+> **Only if the device has stopped responding:** press and hold the short (power) button until it switches
+> off. This cuts the power without shutting down properly, so a recording in progress may be lost.
 
 ---
 
@@ -36,7 +49,7 @@ look at a screen (see [Section 4](#4-lights-and-sounds)).
 
 1. Make sure the passage is well lit. The cameras need light to see detail on the walls: a head torch with a
    wide, even flood beam works much better than a narrow spot beam.
-2. Press the **long button**. The device plays the rising tune and starts recording.
+2. Press the **long (recording) button**. The device plays the rising tune and starts recording.
 3. Hold the device steady for a moment so it can lock on, then move slowly and smoothly along the passage,
    keeping the cameras pointed at the walls, floor or roof rather than into empty space.
 
@@ -53,7 +66,7 @@ Listen to the beeper and watch the light (see [Section 4](#4-lights-and-sounds))
 
 ### Stopping a recording
 
-1. Press the **long button** again.
+1. Press the **long (recording) button** again.
 2. The device plays a falling tune (four notes going down) while it saves the recording. **Do not turn the
    device off while it is saving.**
 3. A single short high beep tells you the recording has been saved and the device is idle again.
@@ -61,8 +74,8 @@ Listen to the beeper and watch the light (see [Section 4](#4-lights-and-sounds))
 Each recording is saved as a new *trip*, named `trip_001`, `trip_002` and so on. You can rename it later in
 the web interface.
 
-You can also start and stop recordings from the **Capture** tab of the web interface. The button and the web
-page do exactly the same thing, so you can mix them freely: for example start with the button and stop from
+You can also start and stop recordings from the **Capture** tab of the web interface. The long button and the
+web page do exactly the same thing, so you can mix them freely: for example start with the button and stop from
 the web page.
 
 ---
@@ -74,10 +87,11 @@ the web page.
 | Sound                                     | Meaning                                                   |
 |-------------------------------------------|-----------------------------------------------------------|
 | Rising four-note tune                     | Device ready after switching on, or recording started.    |
+| Falling four-note tune after pressing the power button | Device shutting down.                       |
 | "Bop" about once a second (while recording) | Tracking well.                                          |
 | Rapid high "bip"s (while recording)       | Tracking is weak: the device is trying to recover.        |
 | Falling two-note "sad" sound              | Tracking lost.                                            |
-| Falling four-note tune                    | Recording stopping: saving data, wait.                    |
+| Falling four-note tune after pressing the long button | Recording stopping: saving data, wait.       |
 | Single short high beep                    | Recording saved, device idle.                             |
 
 ### Status light (while recording)
