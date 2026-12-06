@@ -1,24 +1,40 @@
 # -*- coding: utf-8 -*-
-"""Build the rectangular tunnel through the camera "neck" in vent.FCStd.
-# WORK IN PROGRESS - does not yet produce a usable tunnel for the current
-# neck layout (the spine bends too tightly and the neck loft self-intersects).
-# See the session notes before using.
+# WORK IN PROGRESS: PATH is not filled in yet, so this macro will not run.
+"""Build the camera "neck" of vent.FCStd as a rectangular tube.
 
-The tunnel runs from section ``sweep_a`` (on the mount) to ``sweep_e`` (on the
-eye), passing through the lead-in sections ``sweep_b`` and ``sweep_d``.
+The neck joins the mount (Body006) to the eye (Body003). It is a tube with a
+15 x 5 rectangular tunnel through it and a uniform wall (WALL, 3 mm) around
+it, so the outside is a 21 x 11 rectangle. Every cross-section of both the
+tunnel and the outside is an exact rectangle, held square to the path.
 
-Every cross-section of the tunnel is an exact copy of the rectangle (15 x 5),
-held square to the path. The path has to roll the rectangle by roughly 90
-degrees to arrive aligned with ``sweep_e``. That roll is spread smoothly over
-the curved part of the path (between sweep_b and sweep_d) on top of a
-rotation-minimising frame, so the straight lead-ins are not twisted.
+Inputs (all in the "neck" body):
+  sweep_a  tunnel opening on the mount face
+  sweep_b  2 mm lead-in after sweep_a
+  sweep_d  2 mm lead-in before sweep_e
+  sweep_e  tunnel opening on the eye face
+
+The path runs straight from sweep_a to sweep_b, then follows a smooth curve to
+sweep_d, then runs straight to sweep_e. The curve's two inner control points
+are in PATH below; they were chosen so that the 21 x 11 outside never folds
+over itself (bend radius always larger than the tube's half-width in the bend
+direction) and so that the tube stays clear of the mount and eye bodies. The
+path has to roll the rectangle to arrive aligned with sweep_e; the roll is
+added smoothly over the ROLL_START..ROLL_START+ROLL_SPAN part of the path, on
+top of a rotation-minimising frame.
 
 Running the macro creates or updates:
-  * NeckTunnelSpine - the centre-line of the tunnel
-  * NeckTunnel      - the solid tunnel
-and points Cut001 (neck minus tunnel) at NeckTunnel instead of the old Sweep.
-Re-run it after moving or resizing any of the sweep_* sections.
+  NeckSpine   centre-line of the tube
+  NeckOuter   the solid 21 x 11 tube
+  NeckTunnel  the 15 x 5 tunnel (0.5 mm longer at each end, for a clean cut)
+and sets Cut001 = NeckOuter - NeckTunnel, which "Camera Mount001" joins to the
+mount and eye. The old loft-based neck body is hidden, not deleted.
+
+If you move the sweep_* sections, re-run the macro. If it reports that the
+tube folds (fold margin below zero), the stored path no longer suits the new
+layout: run optimise_path() from the Python console, paste the printed PATH
+over the one below, and run the macro again.
 """
+import json
 import math
 
 import FreeCAD as App
@@ -26,8 +42,13 @@ import Part
 
 V = App.Vector
 
-N_SECTIONS = 80      # loft sections along the path
-END_OVERSHOOT = 0.5  # mm the tunnel extends past sweep_a/sweep_e for a clean cut
+WALL = 3.0           # wall thickness around the tunnel, mm
+OVERSHOOT = 0.5      # tunnel extends this far past both ends
+N_SECTIONS = 120     # sections used to build the solids
+
+# Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz),
+# roll start, roll span]. h1/h2 are the tangent lengths at sweep_b/sweep_d.
+PATH = None  # filled in below
 
 
 def by_label(doc, label):
@@ -48,7 +69,7 @@ def section(obj):
     return face.CenterOfMass, face.normalAt(0, 0).normalize(), corners
 
 
-def rect_axes(centre, normal, corners):
+def rect_axes(normal, corners):
     """Long/short in-plane unit axes and half sizes of a rectangle."""
     e1 = corners[1] - corners[0]
     e2 = corners[2] - corners[1]
@@ -58,8 +79,21 @@ def rect_axes(centre, normal, corners):
     return long_ax, short_ax, long_e.Length / 2.0, short_e.Length / 2.0
 
 
-def rotate(vec, axis, angle):
-    return App.Rotation(axis, math.degrees(angle)).multVec(vec)
+class Layout(object):
+    """The four sections of the neck, read from the document."""
+
+    def __init__(self, doc):
+        self.ca, na, corners_a = section(by_label(doc, "sweep_a"))
+        self.cb = section(by_label(doc, "sweep_b"))[0]
+        self.cd = section(by_label(doc, "sweep_d"))[0]
+        self.ce, ne, corners_e = section(by_label(doc, "sweep_e"))
+        # Point both normals along the direction of travel a -> e.
+        self.na = na if na.dot(self.cb - self.ca) > 0 else -na
+        self.ne = ne if ne.dot(self.ce - self.cd) > 0 else -ne
+        self.la, _, self.half_l, self.half_s = rect_axes(self.na, corners_a)
+        self.le, _, half_le, half_se = rect_axes(self.ne, corners_e)
+        if abs(self.half_l - half_le) > 1e-3 or abs(self.half_s - half_se) > 1e-3:
+            raise RuntimeError("sweep_a and sweep_e are different sizes")
 
 
 def smoothstep(x):
@@ -67,47 +101,38 @@ def smoothstep(x):
     return x * x * (3.0 - 2.0 * x)
 
 
-def build(doc):
-    sec_a = by_label(doc, "sweep_a")
-    sec_b = by_label(doc, "sweep_b")
-    sec_d = by_label(doc, "sweep_d")
-    sec_e = by_label(doc, "sweep_e")
+def path_curve(lay, path):
+    """Quintic Bezier from sweep_b to sweep_d, tangent to both sections."""
+    h1, h2 = path[0], path[1]
+    poles = [lay.cb, lay.cb + lay.na * h1, V(*path[2:5]), V(*path[5:8]),
+             lay.cd - lay.ne * h2, lay.cd]
+    curve = Part.BezierCurve()
+    curve.setPoles(poles)
+    return curve
 
-    ca, na, corners_a = section(sec_a)
-    cb, _, _ = section(sec_b)
-    cd, _, _ = section(sec_d)
-    ce, ne, corners_e = section(sec_e)
 
-    # Point both normals along the direction of travel a -> e.
-    if na.dot(cb - ca) < 0:
-        na = -na
-    if ne.dot(ce - cd) < 0:
-        ne = -ne
+def frames(lay, path, n):
+    """Centre points, tangents and long-axis directions along the curve.
 
-    # Centre-line through the four section centres, square to the end sections.
-    spine = Part.BSplineCurve()
-    spine.interpolate(Points=[ca, cb, cd, ce], Tangents=[na, na, ne, ne],
-                      TangentFlags=[True] * 4)
-    edge = spine.toShape()
-    p0, p1 = spine.FirstParameter, spine.LastParameter
+    Uses a rotation-minimising frame (double reflection) started from
+    sweep_a's long axis, plus the smooth roll needed to land on sweep_e.
+    Also returns the curvature and principal normal at each point.
+    """
+    curve = path_curve(lay, path)
+    edge = curve.toShape()
     length = edge.Length
-    s_b = spine.length(p0, spine.parameter(cb)) / length
-    s_d = spine.length(p0, spine.parameter(cd)) / length
-
-    long_a, short_a, half_l, half_s = rect_axes(ca, na, corners_a)
-    long_e, _, half_le, half_se = rect_axes(ce, ne, corners_e)
-    if abs(half_l - half_le) > 1e-3 or abs(half_s - half_se) > 1e-3:
-        raise RuntimeError("sweep_a and sweep_e are different sizes")
-
-    # Rotation-minimising frame (double reflection) along the spine.
-    params = [edge.getParameterByLength(length * i / N_SECTIONS)
-              for i in range(N_SECTIONS + 1)]
-    pts = [spine.value(u) for u in params]
-    tans = [spine.tangent(u)[0].normalize() for u in params]
-    r = long_a - tans[0] * long_a.dot(tans[0])
+    params = [edge.getParameterByLength(length * i / n) for i in range(n + 1)]
+    pts = [curve.value(u) for u in params]
+    tans = [curve.tangent(u)[0].normalize() for u in params]
+    kappa, normals = [], []
+    for u in params:
+        k = curve.curvature(u)
+        kappa.append(k)
+        normals.append(curve.normal(u) if k > 1e-9 else V(0, 0, 0))
+    r = lay.la - tans[0] * lay.la.dot(tans[0])
     r.normalize()
-    frames = [r]
-    for i in range(N_SECTIONS):
+    longs = [r]
+    for i in range(n):
         v1 = pts[i + 1] - pts[i]
         c1 = v1.dot(v1)
         r_l = r - v1 * (2.0 / c1 * v1.dot(r))
@@ -116,76 +141,128 @@ def build(doc):
         c2 = v2.dot(v2)
         r = r_l - v2 * (2.0 / c2 * v2.dot(r_l)) if c2 > 1e-15 else r_l
         r.normalize()
-        frames.append(r)
-
-    # Roll needed to land on sweep_e (a rectangle matches itself at 180 deg,
-    # so take the smaller of the two possible rolls).
-    t_end = tans[-1]
-    target = long_e - t_end * long_e.dot(t_end)
+        longs.append(r)
+    target = lay.le - tans[-1] * lay.le.dot(tans[-1])
     target.normalize()
-    roll = math.atan2(frames[-1].cross(target).dot(t_end), frames[-1].dot(target))
+    roll = math.atan2(longs[-1].cross(target).dot(tans[-1]), longs[-1].dot(target))
     if roll > math.pi / 2:
         roll -= math.pi
     elif roll < -math.pi / 2:
         roll += math.pi
+    start, span = path[8], path[9]
+    for i in range(n + 1):
+        phi = roll * smoothstep((float(i) / n - start) / span)
+        longs[i] = App.Rotation(tans[i], math.degrees(phi)).multVec(longs[i])
+    return curve, pts, tans, longs, kappa, normals, math.degrees(roll)
 
-    def rect(centre, tangent, long_dir):
-        long_dir = V(long_dir).normalize()
-        short_dir = tangent.cross(long_dir).normalize()
-        pts4 = [centre + long_dir * (sl * half_l) + short_dir * (ss * half_s)
-                for sl, ss in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
-        return Part.makePolygon(pts4 + [pts4[0]])
 
-    wires = [rect(ca - na * END_OVERSHOOT, na, frames[0])]
-    for i in range(N_SECTIONS + 1):
-        s = float(i) / N_SECTIONS
-        phi = roll * smoothstep((s - s_b) / (s_d - s_b))
-        wires.append(rect(pts[i], tans[i], rotate(frames[i], tans[i], phi)))
-    end_long = rotate(frames[-1], tans[-1], roll)
-    wires.append(rect(ce + ne * END_OVERSHOOT, ne, end_long))
+def fold_margin(lay, path, wall=WALL, n=200):
+    """Smallest (bend radius - half-width of the tube in the bend direction).
 
-    tunnel = Part.makeLoft(wires, True, False)
-    if not tunnel.isValid():
-        tunnel.fix(1e-7, 1e-7, 1e-7)
-    tunnel = Part.Solid(tunnel.Shells[0]) if tunnel.ShapeType != "Solid" else tunnel
-    if tunnel.Volume < 0:
-        tunnel.reverse()
+    Negative means the outside of the tube would fold through itself.
+    """
+    _, _, tans, longs, kappa, normals, _ = frames(lay, path, n)
+    hl, hs = lay.half_l + wall, lay.half_s + wall
+    worst = 1e9
+    for t, lg, k, nv in zip(tans, longs, kappa, normals):
+        if k < 1e-9:
+            continue
+        sh = t.cross(lg)
+        extent = hl * abs(lg.dot(nv)) + hs * abs(sh.dot(nv))
+        worst = min(worst, 1.0 / k - extent)
+    return worst
 
-    # How far the tunnel end lands from sweep_e's corners (should be ~0).
-    end_rect = rect(ce, ne, end_long)
-    mismatch = max(min((p.Point - c).Length for c in corners_e)
-                   for p in end_rect.Vertexes)
 
-    return edge, tunnel, math.degrees(roll), mismatch
+def rect_wire(centre, tangent, long_dir, half_l, half_s):
+    long_dir = V(long_dir).normalize()
+    short_dir = tangent.cross(long_dir).normalize()
+    pts = [centre + long_dir * (a * half_l) + short_dir * (b * half_s)
+           for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+    return Part.makePolygon(pts + [pts[0]])
+
+
+def tube(lay, path, grow, overshoot):
+    """Solid swept rectangle, ``grow`` mm larger than the tunnel on each side."""
+    _, pts, tans, longs, _, _, _ = frames(lay, path, N_SECTIONS)
+    hl, hs = lay.half_l + grow, lay.half_s + grow
+    end_long = longs[-1]
+    wires = [rect_wire(lay.ca - lay.na * overshoot, lay.na, longs[0], hl, hs)]
+    wires += [rect_wire(p, t, lg, hl, hs) for p, t, lg in zip(pts, tans, longs)]
+    wires.append(rect_wire(lay.ce + lay.ne * overshoot, lay.ne, end_long, hl, hs))
+    solid = Part.makeLoft(wires, True, True)  # ruled: flat strips, no wiggles
+    if solid.ShapeType != "Solid":
+        solid = Part.Solid(solid.Shells[0])
+    if solid.Volume < 0:
+        solid.reverse()
+    return solid
+
+
+def spine_wire(lay, path):
+    curve = path_curve(lay, path)
+    return Part.Wire([Part.makeLine(lay.ca, lay.cb), curve.toShape(),
+                      Part.makeLine(lay.cd, lay.ce)])
+
+
+def optimise_path(doc=None, iterations=3000, seed=1):
+    """Search for a fold-free path for the current layout and print it.
+
+    Only checks folding, not clashes with the mount or eye: look at the
+    result before using it.
+    """
+    import random
+    rnd = random.Random(seed)
+    lay = Layout(doc or App.ActiveDocument)
+    best_x = list(PATH)
+    best_f = fold_margin(lay, best_x, n=120)
+    steps = [1.0] * 8 + [0.03, 0.03]
+    for it in range(iterations):
+        x = [v + rnd.gauss(0, s) for v, s in zip(best_x, steps)]
+        if x[0] < 0.5 or x[1] < 0.5 or not 0 <= x[8] < 1 or x[9] < 0.15 or x[8] + x[9] > 1:
+            continue
+        f = fold_margin(lay, x, n=120)
+        if f > best_f:
+            best_x, best_f = x, f
+    App.Console.PrintMessage("fold margin %.2f mm\nPATH = %s\n" % (best_f, json.dumps(best_x)))
+    return best_x
 
 
 def run(doc=None):
     doc = doc or App.ActiveDocument
-    edge, tunnel, roll, mismatch = build(doc)
+    lay = Layout(doc)
+    margin = fold_margin(lay, PATH)
+    if margin < 0:
+        App.Console.PrintWarning(
+            "Neck tube folds over itself (margin %.2f mm): run optimise_path()\n" % margin)
 
-    spine_obj = doc.getObject("NeckTunnelSpine") or doc.addObject("Part::Feature", "NeckTunnelSpine")
-    spine_obj.Shape = edge
-    tunnel_obj = doc.getObject("NeckTunnel") or doc.addObject("Part::Feature", "NeckTunnel")
-    tunnel_obj.Shape = tunnel
+    outer = tube(lay, PATH, WALL, 0.0)
+    tunnel = tube(lay, PATH, 0.0, OVERSHOOT)
+    roll = frames(lay, PATH, N_SECTIONS)[-1]
+
+    def feature(name, shape):
+        obj = doc.getObject(name) or doc.addObject("Part::Feature", name)
+        obj.Shape = shape
+        if App.GuiUp:
+            obj.ViewObject.Visibility = False
+        return obj
+
+    feature("NeckSpine", spine_wire(lay, PATH))
+    outer_obj = feature("NeckOuter", outer)
+    tunnel_obj = feature("NeckTunnel", tunnel)
 
     cut = doc.getObject("Cut001")
-    if cut is not None and cut.Tool != tunnel_obj:
-        old = cut.Tool
-        cut.Tool = tunnel_obj
-        if old is not None and App.GuiUp:
-            old.ViewObject.Visibility = False
-    if App.GuiUp:
-        spine_obj.ViewObject.Visibility = False
-        tunnel_obj.ViewObject.Visibility = False
-    if cut is not None:
-        cut.recompute()
-        for parent in cut.InList:
-            parent.recompute()
+    if cut is None:
+        cut = doc.addObject("Part::Cut", "Cut001")
+    old_base = cut.Base
+    cut.Base = outer_obj
+    cut.Tool = tunnel_obj
+    if App.GuiUp and old_base is not None and old_base != outer_obj:
+        old_base.ViewObject.Visibility = False
+    doc.recompute()
 
     App.Console.PrintMessage(
-        "Neck tunnel: volume %.1f mm^3, roll %.1f deg, end mismatch %.4f mm\n"
-        % (tunnel.Volume, roll, mismatch))
-    return tunnel_obj
+        "Neck: tube %.1f mm^3, tunnel %.1f mm^3, roll %.1f deg, fold margin %.2f mm\n"
+        % (outer.Volume, tunnel.Volume, roll, margin))
+    return cut
 
 
 if __name__ == "__main__":
