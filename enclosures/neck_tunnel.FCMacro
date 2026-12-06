@@ -1,10 +1,18 @@
 # -*- coding: utf-8 -*-
+# WORK IN PROGRESS: PATH below is still the one chosen for the old 21 x 11 tube.
 """Build the camera "neck" of vent.FCStd as a rectangular tube.
 
 The neck joins the mount (Body006) to the eye (Body003). It is a tube with a
-15 x 5 rectangular tunnel through it and a uniform wall (WALL, 3 mm) around
-it, so the outside is a 21 x 11 rectangle. Every cross-section of both the
-tunnel and the outside is an exact rectangle, held square to the path.
+TUNNEL_W x TUNNEL_H (12 x 3) rectangular tunnel through it, sized for a 20-way
+0.5 mm pitch FFC (10.5 mm wide), and a uniform wall (WALL, 2 mm) around it, so
+the outside is 16 x 7. Every cross-section of both the tunnel and the outside
+is an exact rectangle, held square to the path, with its long side lined up
+with the long side of the sweep_a / sweep_e openings (15 x 5) and centred in
+them.
+
+A flat cable can twist and can bend across its thickness, but cannot bend
+sideways in its own plane. The path is chosen to keep such sideways
+("hard-way") bending small; the macro reports the tightest hard-way radius.
 
 Inputs (all in the "neck" body):
   sweep_a  tunnel opening on the mount face
@@ -14,7 +22,7 @@ Inputs (all in the "neck" body):
 
 The path runs straight from sweep_a to sweep_b, then follows a smooth curve to
 sweep_d, then runs straight to sweep_e. The curve's two inner control points
-are in PATH below; they were chosen so that the 21 x 11 outside never folds
+are in PATH below; they were chosen so that the outside never folds
 over itself (bend radius always larger than the tube's half-width in the bend
 direction) and so that the tube stays clear of the mount and eye bodies. The
 path has to roll the rectangle to arrive aligned with sweep_e; the roll is
@@ -23,8 +31,8 @@ top of a rotation-minimising frame.
 
 Running the macro creates or updates:
   NeckSpine   centre-line of the tube
-  NeckOuter   the solid 21 x 11 tube
-  NeckTunnel  the 15 x 5 tunnel (0.5 mm longer at each end, for a clean cut)
+  NeckOuter   the solid outer tube
+  NeckTunnel  the tunnel (0.5 mm longer at each end, for a clean cut)
 and sets Cut001 = NeckOuter - NeckTunnel, which "Camera Mount001" joins to the
 mount and eye. The old loft-based neck body is hidden, not deleted.
 
@@ -41,7 +49,9 @@ import Part
 
 V = App.Vector
 
-WALL = 3.0           # wall thickness around the tunnel, mm
+WALL = 2.0           # wall thickness around the tunnel, mm
+TUNNEL_W = 12.0      # tunnel width, mm (20-way 0.5 mm FFC is 10.5 mm wide)
+TUNNEL_H = 3.0       # tunnel height, mm
 OVERSHOOT = 0.5      # tunnel extends this far past both ends
 N_SECTIONS = 120     # sections used to build the solids
 
@@ -89,10 +99,11 @@ class Layout(object):
         # Point both normals along the direction of travel a -> e.
         self.na = na if na.dot(self.cb - self.ca) > 0 else -na
         self.ne = ne if ne.dot(self.ce - self.cd) > 0 else -ne
-        self.la, _, self.half_l, self.half_s = rect_axes(self.na, corners_a)
-        self.le, _, half_le, half_se = rect_axes(self.ne, corners_e)
-        if abs(self.half_l - half_le) > 1e-3 or abs(self.half_s - half_se) > 1e-3:
-            raise RuntimeError("sweep_a and sweep_e are different sizes")
+        self.la, _, open_l, open_s = rect_axes(self.na, corners_a)
+        self.le = rect_axes(self.ne, corners_e)[0]
+        if TUNNEL_W > 2 * open_l + 1e-6 or TUNNEL_H > 2 * open_s + 1e-6:
+            raise RuntimeError("tunnel is larger than the sweep_a opening")
+        self.half_l, self.half_s = TUNNEL_W / 2.0, TUNNEL_H / 2.0
 
 
 def smoothstep(x):
@@ -125,9 +136,13 @@ def frames(lay, path, n):
     tans = [curve.tangent(u)[0].normalize() for u in params]
     kappa, normals = [], []
     for u in params:
-        k = curve.curvature(u)
+        try:
+            k = curve.curvature(u)
+            nv = curve.normal(u) if k > 1e-9 else V(0, 0, 0)
+        except (ValueError, Part.OCCError):  # straight at this point
+            k, nv = 0.0, V(0, 0, 0)
         kappa.append(k)
-        normals.append(curve.normal(u) if k > 1e-9 else V(0, 0, 0))
+        normals.append(nv)
     r = lay.la - tans[0] * lay.la.dot(tans[0])
     r.normalize()
     longs = [r]
@@ -172,6 +187,24 @@ def fold_margin(lay, path, wall=WALL, n=200):
     return worst
 
 
+def hard_bend_radius(lay, path, n=200):
+    """Tightest radius at which the cable would have to bend in its own plane."""
+    _, _, _, longs, kappa, normals, _ = frames(lay, path, n)
+    worst = 1e9
+    for lg, k, nv in zip(longs, kappa, normals):
+        hard = k * abs(lg.dot(nv))
+        if hard > 1e-9:
+            worst = min(worst, 1.0 / hard)
+    return worst
+
+
+def path_score(lay, path):
+    """Higher is better: no folding first, then little hard-way bending."""
+    fold = fold_margin(lay, path, n=120)
+    hard = hard_bend_radius(lay, path, n=120)
+    return min(fold - 0.5, 2.0) + min(hard, 60.0) / 30.0
+
+
 def rect_wire(centre, tangent, long_dir, half_l, half_s):
     long_dir = V(long_dir).normalize()
     short_dir = tangent.cross(long_dir).normalize()
@@ -203,25 +236,27 @@ def spine_wire(lay, path):
 
 
 def optimise_path(doc=None, iterations=3000, seed=1):
-    """Search for a fold-free path for the current layout and print it.
+    """Search for a better path for the current layout and print it.
 
-    Only checks folding, not clashes with the mount or eye: look at the
-    result before using it.
+    Checks folding and hard-way cable bending, not clashes with the mount or
+    eye: look at the result before using it.
     """
     import random
     rnd = random.Random(seed)
     lay = Layout(doc or App.ActiveDocument)
     best_x = list(PATH)
-    best_f = fold_margin(lay, best_x, n=120)
+    best_f = path_score(lay, best_x)
     steps = [1.0] * 8 + [0.03, 0.03]
     for it in range(iterations):
         x = [v + rnd.gauss(0, s) for v, s in zip(best_x, steps)]
         if x[0] < 0.5 or x[1] < 0.5 or not 0 <= x[8] < 1 or x[9] < 0.15 or x[8] + x[9] > 1:
             continue
-        f = fold_margin(lay, x, n=120)
+        f = path_score(lay, x)
         if f > best_f:
             best_x, best_f = x, f
-    App.Console.PrintMessage("fold margin %.2f mm\nPATH = %s\n" % (best_f, json.dumps(best_x)))
+    App.Console.PrintMessage(
+        "fold margin %.2f mm, hard-way bend radius %.1f mm\nPATH = %s\n"
+        % (fold_margin(lay, best_x), hard_bend_radius(lay, best_x), json.dumps(best_x)))
     return best_x
 
 
@@ -236,6 +271,7 @@ def run(doc=None):
     outer = tube(lay, PATH, WALL, 0.0)
     tunnel = tube(lay, PATH, 0.0, OVERSHOOT)
     roll = frames(lay, PATH, N_SECTIONS)[-1]
+    hard = hard_bend_radius(lay, PATH)
 
     def feature(name, shape):
         obj = doc.getObject(name) or doc.addObject("Part::Feature", name)
@@ -259,8 +295,9 @@ def run(doc=None):
     doc.recompute()
 
     App.Console.PrintMessage(
-        "Neck: tube %.1f mm^3, tunnel %.1f mm^3, roll %.1f deg, fold margin %.2f mm\n"
-        % (outer.Volume, tunnel.Volume, roll, margin))
+        "Neck: tube %.1f mm^3, tunnel %.1f mm^3, roll %.1f deg, fold margin %.2f mm, "
+        "hard-way bend radius %.1f mm\n"
+        % (outer.Volume, tunnel.Volume, roll, margin, hard))
     return cut
 
 
