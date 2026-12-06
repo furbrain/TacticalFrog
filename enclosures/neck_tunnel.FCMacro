@@ -25,9 +25,9 @@ sweep_d, then runs straight to sweep_e. The curve's two inner control points
 are in PATH below; they were chosen so that the outside never folds
 over itself (bend radius always larger than the tube's half-width in the bend
 direction) and so that the tube stays clear of the mount and eye bodies. The
-path has to roll the rectangle to arrive aligned with sweep_e; the roll is
-added smoothly over the ROLL_START..ROLL_START+ROLL_SPAN part of the path, on
-top of a rotation-minimising frame.
+rectangle rolls along the path so that its long side follows the bend axis
+(as a ribbon cable would), with a smooth correction so it starts aligned with
+sweep_a and arrives aligned with sweep_e.
 
 Running the macro creates or updates:
   NeckSpine   centre-line of the tube
@@ -54,9 +54,10 @@ TUNNEL_W = 12.0      # tunnel width, mm (20-way 0.5 mm FFC is 10.5 mm wide)
 TUNNEL_H = 3.0       # tunnel height, mm
 OVERSHOOT = 0.5      # tunnel extends this far past both ends
 N_SECTIONS = 120     # sections used to build the solids
+RIBBON_SMOOTH = 0.04 # fraction of the path the bend direction is smoothed over
 
-# Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz),
-# roll start, roll span]. h1/h2 are the tangent lengths at sweep_b/sweep_d.
+# Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz)].
+# h1/h2 are the tangent lengths at sweep_b/sweep_d; P2/P3 the inner poles.
 PATH = [17.779, 15.416, -24.769, -60.622, -40.765, -20.043, -77.989, -11.739, 0.337, 0.640]
 
 
@@ -156,17 +157,43 @@ def frames(lay, path, n):
         r = r_l - v2 * (2.0 / c2 * v2.dot(r_l)) if c2 > 1e-15 else r_l
         r.normalize()
         longs.append(r)
+    # Ribbon roll: turn the long side to lie along the bend axis (binormal),
+    # so the path bends the cable across its thickness, never in its plane.
+    # The bend direction is measured in the rotation-minimising frame using
+    # doubled angles (a rectangle is the same after half a turn), weighted by
+    # curvature squared and smoothed, so straight-ish parts follow gently.
+    c2, s2 = [], []
+    for t, r0, k, nv in zip(tans, longs, kappa, normals):
+        if k < 1e-9:
+            c2.append(0.0)
+            s2.append(0.0)
+            continue
+        b = t.cross(nv)
+        ang = math.atan2(b.dot(t.cross(r0)), b.dot(r0))
+        c2.append(k * k * math.cos(2 * ang))
+        s2.append(k * k * math.sin(2 * ang))
+    win = max(1, int(n * RIBBON_SMOOTH))
+    theta = []
+    for i in range(n + 1):
+        lo, hi = max(0, i - win), min(n, i + win)
+        a2 = math.atan2(sum(s2[lo:hi + 1]), sum(c2[lo:hi + 1]))
+        if theta:  # unwrap
+            prev = 2 * theta[-1]
+            a2 += 2 * math.pi * round((prev - a2) / (2 * math.pi))
+        theta.append(a2 / 2.0)
+    # Correction so the ends match sweep_a (angle 0) and sweep_e, each taken
+    # modulo half a turn, blended smoothly along the path.
     target = lay.le - tans[-1] * lay.le.dot(tans[-1])
     target.normalize()
-    roll = math.atan2(longs[-1].cross(target).dot(tans[-1]), longs[-1].dot(target))
-    if roll > math.pi / 2:
-        roll -= math.pi
-    elif roll < -math.pi / 2:
-        roll += math.pi
-    start, span = path[8], path[9]
+    end_ang = math.atan2(target.dot(tans[-1].cross(longs[-1])), target.dot(longs[-1]))
+    c_start = -theta[0] - math.pi * round(-theta[0] / math.pi)
+    c_end = end_ang - theta[-1]
+    c_end -= math.pi * round(c_end / math.pi)
     for i in range(n + 1):
-        phi = roll * smoothstep((float(i) / n - start) / span)
+        w = smoothstep(float(i) / n)
+        phi = theta[i] + c_start * (1 - w) + c_end * w
         longs[i] = App.Rotation(tans[i], math.degrees(phi)).multVec(longs[i])
+    roll = theta[-1] + c_end
     return curve, pts, tans, longs, kappa, normals, math.degrees(roll)
 
 
@@ -246,10 +273,10 @@ def optimise_path(doc=None, iterations=3000, seed=1):
     lay = Layout(doc or App.ActiveDocument)
     best_x = list(PATH)
     best_f = path_score(lay, best_x)
-    steps = [1.0] * 8 + [0.03, 0.03]
+    steps = [1.0] * 8
     for it in range(iterations):
         x = [v + rnd.gauss(0, s) for v, s in zip(best_x, steps)]
-        if x[0] < 0.5 or x[1] < 0.5 or not 0 <= x[8] < 1 or x[9] < 0.15 or x[8] + x[9] > 1:
+        if x[0] < 0.5 or x[1] < 0.5:
             continue
         f = path_score(lay, x)
         if f > best_f:
