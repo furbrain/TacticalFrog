@@ -1,0 +1,192 @@
+# -*- coding: utf-8 -*-
+"""Build the rectangular tunnel through the camera "neck" in vent.FCStd.
+# WORK IN PROGRESS - does not yet produce a usable tunnel for the current
+# neck layout (the spine bends too tightly and the neck loft self-intersects).
+# See the session notes before using.
+
+The tunnel runs from section ``sweep_a`` (on the mount) to ``sweep_e`` (on the
+eye), passing through the lead-in sections ``sweep_b`` and ``sweep_d``.
+
+Every cross-section of the tunnel is an exact copy of the rectangle (15 x 5),
+held square to the path. The path has to roll the rectangle by roughly 90
+degrees to arrive aligned with ``sweep_e``. That roll is spread smoothly over
+the curved part of the path (between sweep_b and sweep_d) on top of a
+rotation-minimising frame, so the straight lead-ins are not twisted.
+
+Running the macro creates or updates:
+  * NeckTunnelSpine - the centre-line of the tunnel
+  * NeckTunnel      - the solid tunnel
+and points Cut001 (neck minus tunnel) at NeckTunnel instead of the old Sweep.
+Re-run it after moving or resizing any of the sweep_* sections.
+"""
+import math
+
+import FreeCAD as App
+import Part
+
+V = App.Vector
+
+N_SECTIONS = 80      # loft sections along the path
+END_OVERSHOOT = 0.5  # mm the tunnel extends past sweep_a/sweep_e for a clean cut
+
+
+def by_label(doc, label):
+    objs = doc.getObjectsByLabel(label)
+    if len(objs) != 1:
+        raise RuntimeError("expected one object labelled %r, found %d" % (label, len(objs)))
+    return objs[0]
+
+
+def section(obj):
+    """Return (centre, unit normal, corners) of a rectangular section object."""
+    shape = obj.Shape
+    wire = shape.Faces[0].OuterWire if shape.Faces else shape.Wires[0]
+    face = Part.Face(wire)
+    corners = [v.Point for v in wire.OrderedVertexes]
+    if len(corners) != 4:
+        raise RuntimeError("%s is not a 4-sided section" % obj.Label)
+    return face.CenterOfMass, face.normalAt(0, 0).normalize(), corners
+
+
+def rect_axes(centre, normal, corners):
+    """Long/short in-plane unit axes and half sizes of a rectangle."""
+    e1 = corners[1] - corners[0]
+    e2 = corners[2] - corners[1]
+    long_e, short_e = (e1, e2) if e1.Length >= e2.Length else (e2, e1)
+    long_ax = V(long_e).normalize()
+    short_ax = normal.cross(long_ax).normalize()
+    return long_ax, short_ax, long_e.Length / 2.0, short_e.Length / 2.0
+
+
+def rotate(vec, axis, angle):
+    return App.Rotation(axis, math.degrees(angle)).multVec(vec)
+
+
+def smoothstep(x):
+    x = min(max(x, 0.0), 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+def build(doc):
+    sec_a = by_label(doc, "sweep_a")
+    sec_b = by_label(doc, "sweep_b")
+    sec_d = by_label(doc, "sweep_d")
+    sec_e = by_label(doc, "sweep_e")
+
+    ca, na, corners_a = section(sec_a)
+    cb, _, _ = section(sec_b)
+    cd, _, _ = section(sec_d)
+    ce, ne, corners_e = section(sec_e)
+
+    # Point both normals along the direction of travel a -> e.
+    if na.dot(cb - ca) < 0:
+        na = -na
+    if ne.dot(ce - cd) < 0:
+        ne = -ne
+
+    # Centre-line through the four section centres, square to the end sections.
+    spine = Part.BSplineCurve()
+    spine.interpolate(Points=[ca, cb, cd, ce], Tangents=[na, na, ne, ne],
+                      TangentFlags=[True] * 4)
+    edge = spine.toShape()
+    p0, p1 = spine.FirstParameter, spine.LastParameter
+    length = edge.Length
+    s_b = spine.length(p0, spine.parameter(cb)) / length
+    s_d = spine.length(p0, spine.parameter(cd)) / length
+
+    long_a, short_a, half_l, half_s = rect_axes(ca, na, corners_a)
+    long_e, _, half_le, half_se = rect_axes(ce, ne, corners_e)
+    if abs(half_l - half_le) > 1e-3 or abs(half_s - half_se) > 1e-3:
+        raise RuntimeError("sweep_a and sweep_e are different sizes")
+
+    # Rotation-minimising frame (double reflection) along the spine.
+    params = [edge.getParameterByLength(length * i / N_SECTIONS)
+              for i in range(N_SECTIONS + 1)]
+    pts = [spine.value(u) for u in params]
+    tans = [spine.tangent(u)[0].normalize() for u in params]
+    r = long_a - tans[0] * long_a.dot(tans[0])
+    r.normalize()
+    frames = [r]
+    for i in range(N_SECTIONS):
+        v1 = pts[i + 1] - pts[i]
+        c1 = v1.dot(v1)
+        r_l = r - v1 * (2.0 / c1 * v1.dot(r))
+        t_l = tans[i] - v1 * (2.0 / c1 * v1.dot(tans[i]))
+        v2 = tans[i + 1] - t_l
+        c2 = v2.dot(v2)
+        r = r_l - v2 * (2.0 / c2 * v2.dot(r_l)) if c2 > 1e-15 else r_l
+        r.normalize()
+        frames.append(r)
+
+    # Roll needed to land on sweep_e (a rectangle matches itself at 180 deg,
+    # so take the smaller of the two possible rolls).
+    t_end = tans[-1]
+    target = long_e - t_end * long_e.dot(t_end)
+    target.normalize()
+    roll = math.atan2(frames[-1].cross(target).dot(t_end), frames[-1].dot(target))
+    if roll > math.pi / 2:
+        roll -= math.pi
+    elif roll < -math.pi / 2:
+        roll += math.pi
+
+    def rect(centre, tangent, long_dir):
+        long_dir = V(long_dir).normalize()
+        short_dir = tangent.cross(long_dir).normalize()
+        pts4 = [centre + long_dir * (sl * half_l) + short_dir * (ss * half_s)
+                for sl, ss in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+        return Part.makePolygon(pts4 + [pts4[0]])
+
+    wires = [rect(ca - na * END_OVERSHOOT, na, frames[0])]
+    for i in range(N_SECTIONS + 1):
+        s = float(i) / N_SECTIONS
+        phi = roll * smoothstep((s - s_b) / (s_d - s_b))
+        wires.append(rect(pts[i], tans[i], rotate(frames[i], tans[i], phi)))
+    end_long = rotate(frames[-1], tans[-1], roll)
+    wires.append(rect(ce + ne * END_OVERSHOOT, ne, end_long))
+
+    tunnel = Part.makeLoft(wires, True, False)
+    if not tunnel.isValid():
+        tunnel.fix(1e-7, 1e-7, 1e-7)
+    tunnel = Part.Solid(tunnel.Shells[0]) if tunnel.ShapeType != "Solid" else tunnel
+    if tunnel.Volume < 0:
+        tunnel.reverse()
+
+    # How far the tunnel end lands from sweep_e's corners (should be ~0).
+    end_rect = rect(ce, ne, end_long)
+    mismatch = max(min((p.Point - c).Length for c in corners_e)
+                   for p in end_rect.Vertexes)
+
+    return edge, tunnel, math.degrees(roll), mismatch
+
+
+def run(doc=None):
+    doc = doc or App.ActiveDocument
+    edge, tunnel, roll, mismatch = build(doc)
+
+    spine_obj = doc.getObject("NeckTunnelSpine") or doc.addObject("Part::Feature", "NeckTunnelSpine")
+    spine_obj.Shape = edge
+    tunnel_obj = doc.getObject("NeckTunnel") or doc.addObject("Part::Feature", "NeckTunnel")
+    tunnel_obj.Shape = tunnel
+
+    cut = doc.getObject("Cut001")
+    if cut is not None and cut.Tool != tunnel_obj:
+        old = cut.Tool
+        cut.Tool = tunnel_obj
+        if old is not None and App.GuiUp:
+            old.ViewObject.Visibility = False
+    if App.GuiUp:
+        spine_obj.ViewObject.Visibility = False
+        tunnel_obj.ViewObject.Visibility = False
+    if cut is not None:
+        cut.recompute()
+        for parent in cut.InList:
+            parent.recompute()
+
+    App.Console.PrintMessage(
+        "Neck tunnel: volume %.1f mm^3, roll %.1f deg, end mismatch %.4f mm\n"
+        % (tunnel.Volume, roll, mismatch))
+    return tunnel_obj
+
+
+if __name__ == "__main__":
+    run()
