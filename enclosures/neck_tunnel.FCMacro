@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# WORK IN PROGRESS: PATH below is still the one chosen for the old 21 x 11 tube.
 """Build the camera "neck" of vent.FCStd as a rectangular tube.
 
 The neck joins the mount (Body006) to the eye (Body003). It is a tube with a
@@ -58,7 +57,7 @@ RIBBON_SMOOTH = 0.04 # fraction of the path the bend direction is smoothed over
 
 # Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz)].
 # h1/h2 are the tangent lengths at sweep_b/sweep_d; P2/P3 the inner poles.
-PATH = [17.779, 15.416, -24.769, -60.622, -40.765, -20.043, -77.989, -11.739, 0.337, 0.640]
+PATH = [11.557, 10.234, -9.948, -35.819, -13.517, 3.167, -54.774, -27.813]
 
 
 def by_label(doc, label):
@@ -132,7 +131,8 @@ def frames(lay, path, n):
     curve = path_curve(lay, path)
     edge = curve.toShape()
     length = edge.Length
-    params = [edge.getParameterByLength(length * i / n) for i in range(n + 1)]
+    params = [edge.getParameterByLength(length * i / n) for i in range(n)]
+    params.append(edge.LastParameter)
     pts = [curve.value(u) for u in params]
     tans = [curve.tangent(u)[0].normalize() for u in params]
     kappa, normals = [], []
