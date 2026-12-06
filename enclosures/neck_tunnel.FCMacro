@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-# WORK IN PROGRESS: PATH is not filled in yet, so this macro will not run.
 """Build the camera "neck" of vent.FCStd as a rectangular tube.
 
 The neck joins the mount (Body006) to the eye (Body003). It is a tube with a
@@ -48,7 +47,7 @@ N_SECTIONS = 120     # sections used to build the solids
 
 # Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz),
 # roll start, roll span]. h1/h2 are the tangent lengths at sweep_b/sweep_d.
-PATH = None  # filled in below
+PATH = [17.779, 15.416, -24.769, -60.622, -40.765, -20.043, -77.989, -11.739, 0.337, 0.640]
 
 
 def by_label(doc, label):
