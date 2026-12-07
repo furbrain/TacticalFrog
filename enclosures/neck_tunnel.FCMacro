@@ -26,7 +26,8 @@ Running the macro creates or updates:
   NeckTunnel  the tunnel (OVERSHOOT longer at each end, for a clean cut)
 and recomputes whatever uses them (e.g. Fusion and Neck). It does not change
 how they are connected. It reports the tightest bend, the fastest twist, the
-most twist along a stiffened cable end (TAB_LENGTH) and the fold margin.
+spare height left for the cable's rigid end (TAB_LENGTH) as it passes the
+worst twist and bend, and the fold margin.
 
 If you move the mount or the eye, re-run the macro. If the numbers it reports
 get worse, run optimise_path() from the Python console, paste the printed PATH
@@ -48,9 +49,10 @@ N_SECTIONS = 120     # sections used to build the solids
 TWIST_WEIGHT = 0.1   # how strongly fast twisting is avoided (vs hard-way bending)
 EXTRA_HALF_TURNS = 0 # add +-1 to finish the twist half a turn the other way
 LEAD_IN = 2.0        # straight, untwisted length at each end, mm
-TAB_LENGTH = 8.0     # length of the cable's stiffened end, mm
-MAX_TAB_TWIST = 20.0 # most twist allowed along TAB_LENGTH, deg (jams near 30)
-MIN_BEND = 8.0       # tightest bend radius wanted across the cable, mm
+CABLE_W = 10.5       # cable width, mm
+CABLE_T = 0.3        # cable (stiffener) thickness, mm
+TAB_LENGTH = 8.0     # length of the cable's rigid stiffened end, mm
+TAB_MARGIN = 0.5     # spare height wanted when the tab is at its worst, mm
 
 # Where the tunnel starts and ends: the pockets that make the tunnel openings
 # in the mount and the eye, and the faces of those bodies the neck joins.
@@ -277,19 +279,29 @@ def path_report(lay, path, n=200):
     pad = int(round(LEAD_IN / ds))  # the lead-ins are straight and untwisted
     phi = [phi[0]] * pad + phi + [phi[-1]] * pad
     w = max(1, int(round(TAB_LENGTH / ds)))
-    tab = max(abs(phi[i + w] - phi[i]) for i in range(len(phi) - w))
+    kpad = [0.0] * pad + list(kappa) + [0.0] * pad
+    # A rigid tab spanning w samples: its ends sit at the tunnel's roll there,
+    # so it is tilted by half the twist across it relative to the middle, and
+    # it bows away from a bend by TAB^2 / (8 R). Both use up tunnel height.
+    tab, spare = 0.0, 1e9
+    for i in range(len(phi) - w):
+        twist = abs(phi[i + w] - phi[i])
+        tilt = CABLE_W * math.sin(math.radians(min(twist, 179.0)) / 2.0)
+        bow = TAB_LENGTH ** 2 / 8.0 * max(kpad[i:i + w + 1])
+        tab = max(tab, twist)
+        spare = min(spare, 2 * lay.half_s - CABLE_T - tilt - bow)
     rate = max(abs(phi[i + 1] - phi[i]) for i in range(len(phi) - 1)) / ds
     bend = min(1.0 / k for k in kappa if k > 1e-9)
     return dict(length=length + 2 * LEAD_IN, bend=bend, hard=hard_bend_radius(lay, path, n),
-                twist=rate, tab=tab, roll=roll, fold=fold_margin(lay, path, n=n))
+                twist=rate, tab=tab, spare=spare, roll=roll,
+                fold=fold_margin(lay, path, n=n))
 
 
 def path_score(lay, path):
     """Higher is better: shorter, with gentle bends and slow twist."""
     r = path_report(lay, path, n=100)
     score = -0.05 * r["length"]
-    score -= 0.2 * max(0.0, r["tab"] - MAX_TAB_TWIST)
-    score -= 3.0 * max(0.0, MIN_BEND - r["bend"])
+    score -= 5.0 * max(0.0, TAB_MARGIN - r["spare"])
     score -= 3.0 * max(0.0, 0.5 - r["fold"])
     score -= 2.0 * max(0.0, 60.0 - r["hard"]) / 30.0
     return score
@@ -347,8 +359,8 @@ def optimise_path(doc=None, iterations=3000, seed=1):
             best_x, best_f = x, f
     r = path_report(lay, best_x)
     App.Console.PrintMessage(
-        "path %.1f mm, bend %.1f mm, twist along cable end %.0f deg, fold %.2f mm\n"
-        "PATH = %s\n" % (r["length"], r["bend"], r["tab"], r["fold"],
+        "path %.1f mm, bend %.1f mm, spare height for cable end %.2f mm, fold %.2f mm\n"
+        "PATH = %s\n" % (r["length"], r["bend"], r["spare"], r["fold"],
                           json.dumps([round(v, 3) for v in best_x])))
     return best_x
 
@@ -383,9 +395,13 @@ def run(doc=None):
     App.Console.PrintMessage(
         "Neck: path %.1f mm, tightest bend radius %.1f mm, sideways bend radius %.0f mm, "
         "fastest twist %.1f deg/mm, twist along a %.0f mm cable end %.0f deg, "
-        "total twist %.0f deg, fold margin %.2f mm\n"
+        "spare height for the cable end %.2f mm, total twist %.0f deg, "
+        "fold margin %.2f mm\n"
         % (report["length"], report["bend"], report["hard"], report["twist"],
-           TAB_LENGTH, report["tab"], report["roll"], report["fold"]))
+           TAB_LENGTH, report["tab"], report["spare"], report["roll"], report["fold"]))
+    if report["spare"] < 0:
+        App.Console.PrintWarning(
+            "The cable's stiffened end will probably jam: run optimise_path()\n")
     return report
 
 
