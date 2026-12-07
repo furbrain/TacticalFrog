@@ -25,8 +25,9 @@ are in PATH below; they were chosen so that the outside never folds
 over itself (bend radius always larger than the tube's half-width in the bend
 direction) and so that the tube stays clear of the mount and eye bodies. The
 rectangle rolls along the path so that its long side follows the bend axis
-(as a ribbon cable would), with a smooth correction so it starts aligned with
-sweep_a and arrives aligned with sweep_e.
+(as a ribbon cable would) where the path bends, while the twist is kept smooth
+(TWIST_WEIGHT) through the nearly straight middle of the S. It starts aligned
+with sweep_a and arrives aligned with sweep_e.
 
 Running the macro creates or updates:
   NeckSpine   centre-line of the tube
@@ -53,7 +54,7 @@ TUNNEL_W = 12.0      # tunnel width, mm (20-way 0.5 mm FFC is 10.5 mm wide)
 TUNNEL_H = 3.0       # tunnel height, mm
 OVERSHOOT = 0.5      # tunnel extends this far past both ends
 N_SECTIONS = 120     # sections used to build the solids
-RIBBON_SMOOTH = 0.04 # fraction of the path the bend direction is smoothed over
+TWIST_WEIGHT = 0.1   # how strongly fast twisting is avoided (vs hard-way bending)
 
 # Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz)].
 # h1/h2 are the tangent lengths at sweep_b/sweep_d; P2/P3 the inner poles.
@@ -121,6 +122,27 @@ def path_curve(lay, path):
     return curve
 
 
+def solve_roll(theta, weight, smooth, phi0, phin):
+    """Tridiagonal least squares for the roll angle with fixed end values."""
+    n = len(theta) - 1
+    # Unknowns phi[1..n-1]; equation i: (w_i + 2s) phi_i - s phi_{i-1} - s phi_{i+1} = w_i theta_i
+    a = [-smooth] * (n - 1)
+    b = [weight[i] + 2 * smooth for i in range(1, n)]
+    c = [-smooth] * (n - 1)
+    d = [weight[i] * theta[i] for i in range(1, n)]
+    d[0] += smooth * phi0
+    d[-1] += smooth * phin
+    for i in range(1, n - 1):  # Thomas algorithm
+        m = a[i] / b[i - 1]
+        b[i] -= m * c[i - 1]
+        d[i] -= m * d[i - 1]
+    x = [0.0] * (n - 1)
+    x[-1] = d[-1] / b[-1]
+    for i in range(n - 3, -1, -1):
+        x[i] = (d[i] - c[i] * x[i + 1]) / b[i]
+    return [phi0] + x + [phin]
+
+
 def frames(lay, path, n):
     """Centre points, tangents and long-axis directions along the curve.
 
@@ -157,43 +179,39 @@ def frames(lay, path, n):
         r = r_l - v2 * (2.0 / c2 * v2.dot(r_l)) if c2 > 1e-15 else r_l
         r.normalize()
         longs.append(r)
-    # Ribbon roll: turn the long side to lie along the bend axis (binormal),
-    # so the path bends the cable across its thickness, never in its plane.
-    # The bend direction is measured in the rotation-minimising frame using
-    # doubled angles (a rectangle is the same after half a turn), weighted by
-    # curvature squared and smoothed, so straight-ish parts follow gently.
-    c2, s2 = [], []
+    # Ribbon roll: turn the long side towards the bend axis (binormal), so
+    # the path bends the cable across its thickness rather than in its own
+    # plane, while keeping the twist smooth. The roll angle phi (measured
+    # from the rotation-minimising frame) minimises
+    #     sum k^2 (phi - theta)^2  +  TWIST_WEIGHT * sum (dphi/ds)^2
+    # where theta is the binormal's angle and k the curvature: where the
+    # path bends sharply phi follows theta, where it is nearly straight
+    # (e.g. the middle of an S) the twist just flows smoothly through.
+    ds = length / n
+    theta, weight = [], []
+    last = 0.0
+    k_track = 0.1 * max(kappa)  # bend direction is only meaningful where it bends
     for t, r0, k, nv in zip(tans, longs, kappa, normals):
-        if k < 1e-9:
-            c2.append(0.0)
-            s2.append(0.0)
+        if k < k_track:
+            theta.append(last)
+            weight.append(0.0)
             continue
         b = t.cross(nv)
         ang = math.atan2(b.dot(t.cross(r0)), b.dot(r0))
-        c2.append(k * k * math.cos(2 * ang))
-        s2.append(k * k * math.sin(2 * ang))
-    win = max(1, int(n * RIBBON_SMOOTH))
-    theta = []
-    for i in range(n + 1):
-        lo, hi = max(0, i - win), min(n, i + win)
-        a2 = math.atan2(sum(s2[lo:hi + 1]), sum(c2[lo:hi + 1]))
-        if theta:  # unwrap
-            prev = 2 * theta[-1]
-            a2 += 2 * math.pi * round((prev - a2) / (2 * math.pi))
-        theta.append(a2 / 2.0)
-    # Correction so the ends match sweep_a (angle 0) and sweep_e, each taken
-    # modulo half a turn, blended smoothly along the path.
+        ang += math.pi * round((last - ang) / math.pi)  # a rectangle repeats every half turn
+        theta.append(ang)
+        weight.append(k * k)
+        last = ang
+    # Ends: aligned with sweep_a (angle 0) and sweep_e, each modulo half a turn.
     target = lay.le - tans[-1] * lay.le.dot(tans[-1])
     target.normalize()
     end_ang = math.atan2(target.dot(tans[-1].cross(longs[-1])), target.dot(longs[-1]))
-    c_start = -theta[0] - math.pi * round(-theta[0] / math.pi)
-    c_end = end_ang - theta[-1]
-    c_end -= math.pi * round(c_end / math.pi)
+    phi0 = math.pi * round(theta[0] / math.pi)
+    phin = end_ang + math.pi * round((theta[-1] - end_ang) / math.pi)
+    phi = solve_roll(theta, weight, TWIST_WEIGHT / (ds * ds), phi0, phin)
     for i in range(n + 1):
-        w = smoothstep(float(i) / n)
-        phi = theta[i] + c_start * (1 - w) + c_end * w
-        longs[i] = App.Rotation(tans[i], math.degrees(phi)).multVec(longs[i])
-    roll = theta[-1] + c_end
+        longs[i] = App.Rotation(tans[i], math.degrees(phi[i])).multVec(longs[i])
+    roll = phi[-1]
     return curve, pts, tans, longs, kappa, normals, math.degrees(roll)
 
 
@@ -222,6 +240,20 @@ def hard_bend_radius(lay, path, n=200):
         hard = k * abs(lg.dot(nv))
         if hard > 1e-9:
             worst = min(worst, 1.0 / hard)
+    return worst
+
+
+def max_twist_rate(lay, path, n=200):
+    """Fastest twist of the tunnel about its centre-line, degrees per mm."""
+    curve, _, tans, longs, _, _, _ = frames(lay, path, n)
+    ds = curve.length() / n
+    worst = 0.0
+    for i in range(n):
+        t = tans[i + 1]
+        a = longs[i] - t * longs[i].dot(t)
+        a.normalize()
+        ang = math.atan2(a.cross(longs[i + 1]).dot(t), a.dot(longs[i + 1]))
+        worst = max(worst, abs(math.degrees(ang)) / ds)
     return worst
 
 
@@ -299,6 +331,7 @@ def run(doc=None):
     tunnel = tube(lay, PATH, 0.0, OVERSHOOT)
     roll = frames(lay, PATH, N_SECTIONS)[-1]
     hard = hard_bend_radius(lay, PATH)
+    twist = max_twist_rate(lay, PATH)
 
     def feature(name, shape):
         obj = doc.getObject(name) or doc.addObject("Part::Feature", name)
@@ -323,8 +356,8 @@ def run(doc=None):
 
     App.Console.PrintMessage(
         "Neck: tube %.1f mm^3, tunnel %.1f mm^3, roll %.1f deg, fold margin %.2f mm, "
-        "hard-way bend radius %.1f mm\n"
-        % (outer.Volume, tunnel.Volume, roll, margin, hard))
+        "hard-way bend radius %.1f mm, max twist %.1f deg/mm\n"
+        % (outer.Volume, tunnel.Volume, roll, margin, hard, twist))
     return cut
 
 
