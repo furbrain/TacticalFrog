@@ -55,6 +55,7 @@ TUNNEL_H = 3.0       # tunnel height, mm
 OVERSHOOT = 0.5      # tunnel extends this far past both ends
 N_SECTIONS = 120     # sections used to build the solids
 TWIST_WEIGHT = 0.1   # how strongly fast twisting is avoided (vs hard-way bending)
+EXTRA_HALF_TURNS = 0 # add +-1 to finish the twist half a turn the other way
 
 # Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz)].
 # h1/h2 are the tangent lengths at sweep_b/sweep_d; P2/P3 the inner poles.
@@ -207,7 +208,7 @@ def frames(lay, path, n):
     target.normalize()
     end_ang = math.atan2(target.dot(tans[-1].cross(longs[-1])), target.dot(longs[-1]))
     phi0 = math.pi * round(theta[0] / math.pi)
-    phin = end_ang + math.pi * round((theta[-1] - end_ang) / math.pi)
+    phin = end_ang + math.pi * (round((theta[-1] - end_ang) / math.pi) + EXTRA_HALF_TURNS)
     phi = solve_roll(theta, weight, TWIST_WEIGHT / (ds * ds), phi0, phin)
     for i in range(n + 1):
         longs[i] = App.Rotation(tans[i], math.degrees(phi[i])).multVec(longs[i])
