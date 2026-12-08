@@ -66,10 +66,10 @@ TAB_MARGIN = 0.5     # spare height wanted when the tab is at its worst, mm
 
 # Where the tunnel starts and ends: the pockets that make the tunnel openings
 # in the mount and the eye, and the faces of those bodies the neck joins.
-MOUNT_POCKET = "Pocket024"   # in "mount"
-EYE_POCKET = "Pocket026"     # in "eye"
-MOUNT_FACE = "Binder011"     # in "Neck Bulk": mount Pad020.Face6
-EYE_FACE = "Binder012"       # in "Neck Bulk": eye Pad003.Face3
+MOUNT_POCKET = "Mount Cable Opening"   # in "mount"
+EYE_POCKET = "Eye Cable Opening"     # in "eye"
+MOUNT_FACE = "Mount Connection Face"    
+EYE_FACE = "Eye Connection Face"       # in "Neck Bulk": eye Pad003.Face3
 EYE_BODY = "eye"             # labels of the bodies NeckBody joins
 MOUNT_BODY = "mount"
 
@@ -82,7 +82,7 @@ BULK_INSET = 0.5     # ...with NeckBulk's sunk end this far inside its outline
 # Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz)].
 # h1/h2 are the tangent lengths after/before the lead-ins; P2/P3 the inner poles.
 PATH = [12.296, 9.149, -4.481, -38.718, -9.295, 0.51, -55.63, -21.375]
-
+PATH = [12.295960816162887, 9.148586922474896, -4.481012710338038, -38.71754488555304, -9.295427723220152, 0.5104966689361231, -55.630413297224315, -21.374635800754962]
 
 def by_label(doc, label):
     objs = doc.getObjectsByLabel(label)
@@ -509,7 +509,7 @@ def run(doc=None):
     feature("NeckTunnel", tunnel)
     bulk_shape = bulk(doc)
     feature("NeckBulk", bulk_shape)
-    feature("NeckBody", fused_body(doc, bulk_shape, outer, tunnel))
+    #feature("NeckBody", fused_body(doc, bulk_shape, outer, tunnel))
     doc.recompute()
 
     App.Console.PrintMessage(
