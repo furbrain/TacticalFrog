@@ -2,8 +2,8 @@
 """Build the tube and tunnel for the camera "neck" of vent.FCStd.
 
 The neck joins the mount to the eye. Through it runs a TUNNEL_W x TUNNEL_H
-(12 x 3) rectangular tunnel, sized for a 20-way 0.5 mm pitch FFC (10.5 mm
-wide), with a uniform wall (WALL, 2 mm) around it, so the tube is 16 x 7.
+(13 x 5) rectangular tunnel, sized for a 20-way 0.5 mm pitch FFC (10.5 mm
+wide), with a uniform wall (WALL, 2 mm) around it, so the tube is 17 x 9.
 Every cross-section of the tunnel and the tube is an exact rectangle, held
 square to the path.
 
@@ -22,10 +22,20 @@ EXTRA_HALF_TURNS to choose another one.
 
 Running the macro creates or updates:
   NeckSpine   centre-line of the tunnel
-  NeckOuter   the solid tube
+  NeckOuter   the solid tube (BULK_SINK longer at each end, into the bodies)
   NeckTunnel  the tunnel (OVERSHOOT longer at each end, for a clean cut)
-and recomputes whatever uses them (e.g. Fusion and Neck). It does not change
-how they are connected. It reports the tightest bend, the fastest twist, the
+  NeckBulk    a clean replacement for the "Neck Bulk" loft
+  NeckBody    eye + mount + NeckBulk + NeckOuter - NeckTunnel: one solid,
+              the part to print
+and recomputes whatever uses them. It does not change how they are connected.
+
+The tube, tunnel and bulk are made of flat triangles, so they mesh exactly:
+curved twisted faces mesh with small overlaps that slicers report as errors.
+The "Neck Bulk" loft overlaps itself (its end faces overlap in space), so
+NeckBulk is lofted between the parts of those faces that lie in front of each
+other instead. To print, export NeckBody alone, or run
+export_stl("/path/vent-body.stl"); do not export a Compound of overlapping
+bodies. It reports the tightest bend, the fastest twist, the
 spare height left for the cable's rigid end (TAB_LENGTH) as it passes the
 worst twist and bend, and the fold margin.
 
@@ -42,8 +52,8 @@ import Part
 V = App.Vector
 
 WALL = 2.0           # wall thickness around the tunnel, mm
-TUNNEL_W = 12.0      # tunnel width, mm (20-way 0.5 mm FFC is 10.5 mm wide)
-TUNNEL_H = 3.0       # tunnel height, mm
+TUNNEL_W = 13.0      # tunnel width, mm (20-way 0.5 mm FFC is 10.5 mm wide)
+TUNNEL_H = 5.0       # tunnel height, mm
 OVERSHOOT = 0.5      # tunnel extends this far past both ends
 N_SECTIONS = 120     # sections used to build the solids
 TWIST_WEIGHT = 0.1   # how strongly fast twisting is avoided (vs hard-way bending)
@@ -60,10 +70,18 @@ MOUNT_POCKET = "Pocket024"   # in "mount"
 EYE_POCKET = "Pocket026"     # in "eye"
 MOUNT_FACE = "Binder011"     # in "Neck Bulk": mount Pad020.Face6
 EYE_FACE = "Binder012"       # in "Neck Bulk": eye Pad003.Face3
+EYE_BODY = "eye"             # labels of the bodies NeckBody joins
+MOUNT_BODY = "mount"
+
+BULK_POINTS = 96     # points around each end of NeckBulk
+BULK_MARGIN = 1.0    # NeckBulk uses only the part of each end face this far
+                     # in front of the other end face
+BULK_SINK = 0.5      # NeckBulk and NeckOuter reach this far into the bodies
+BULK_INSET = 0.5     # ...with NeckBulk's sunk end this far inside its outline
 
 # Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz)].
 # h1/h2 are the tangent lengths after/before the lead-ins; P2/P3 the inner poles.
-PATH = [11.557, 10.234, -9.948, -35.819, -13.517, 3.167, -54.774, -27.813]
+PATH = [12.296, 9.149, -4.481, -38.718, -9.295, 0.51, -55.63, -21.375]
 
 
 def by_label(doc, label):
@@ -307,28 +325,127 @@ def path_score(lay, path):
     return score
 
 
-def rect_wire(centre, tangent, long_dir, half_l, half_s):
+def rect_ring(centre, tangent, long_dir, half_l, half_s):
     long_dir = V(long_dir).normalize()
     short_dir = tangent.cross(long_dir).normalize()
-    pts = [centre + long_dir * (a * half_l) + short_dir * (b * half_s)
-           for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
-    return Part.makePolygon(pts + [pts[0]])
+    return [centre + long_dir * (a * half_l) + short_dir * (b * half_s)
+            for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+
+
+def solid_from_rings(rings):
+    """Closed solid of flat triangles joining matching rings of points."""
+    def tri(p, q, r):
+        if (q - p).cross(r - p).Length > 1e-9:
+            faces.append(Part.Face(Part.makePolygon([p, q, r, p])))
+    faces = []
+    for r0, r1 in zip(rings, rings[1:]):
+        n = len(r0)
+        for i in range(n):
+            a, b, c, d = r0[i], r0[(i + 1) % n], r1[(i + 1) % n], r1[i]
+            tri(a, b, c)
+            tri(a, c, d)
+    for ring in (rings[0], rings[-1]):
+        faces.append(Part.Face(Part.makePolygon(ring + [ring[0]])))
+    solid = Part.Solid(Part.Shell(faces))
+    if solid.Volume < 0:
+        solid.reverse()
+    return solid
 
 
 def tube(lay, path, grow, overshoot):
     """Solid swept rectangle, ``grow`` mm larger than the tunnel on each side."""
     _, pts, tans, longs, _, _, _ = frames(lay, path, N_SECTIONS)
     hl, hs = lay.half_l + grow, lay.half_s + grow
-    end_long = longs[-1]
-    wires = [rect_wire(lay.ca - lay.na * overshoot, lay.na, longs[0], hl, hs)]
-    wires += [rect_wire(p, t, lg, hl, hs) for p, t, lg in zip(pts, tans, longs)]
-    wires.append(rect_wire(lay.ce + lay.ne * overshoot, lay.ne, end_long, hl, hs))
-    solid = Part.makeLoft(wires, True, True)  # ruled: flat strips, no wiggles
-    if solid.ShapeType != "Solid":
-        solid = Part.Solid(solid.Shells[0])
-    if solid.Volume < 0:
-        solid.reverse()
-    return solid
+    rings = [rect_ring(lay.ca - lay.na * overshoot, lay.na, longs[0], hl, hs)]
+    rings += [rect_ring(p, t, lg, hl, hs) for p, t, lg in zip(pts, tans, longs)]
+    rings.append(rect_ring(lay.ce + lay.ne * overshoot, lay.ne, longs[-1], hl, hs))
+    return solid_from_rings(rings)
+
+
+def bulk(doc):
+    """Loft between the mount and eye faces, without overlapping itself.
+
+    Each end face is cut back to the part in front of the other end face,
+    both outlines are resampled to BULK_POINTS points and matched up, and
+    each end gets a chamfered extra ring BULK_SINK deep inside its body, so
+    the loft's sides do not lie along the bodies' own faces.
+    """
+    f1 = global_shape(doc.getObject(MOUNT_FACE)).Faces[0]
+    f2 = global_shape(doc.getObject(EYE_FACE)).Faces[0]
+    c1, c2 = f1.CenterOfMass, f2.CenterOfMass
+    n1, n2 = f1.normalAt(0, 0).normalize(), f2.normalAt(0, 0).normalize()
+    if n1.dot(c2 - c1) < 0:
+        n1 = -n1   # n1 points from the mount face towards the eye
+    if n2.dot(c1 - c2) < 0:
+        n2 = -n2
+
+    def in_front(face, c, n):
+        rot = App.Rotation(V(0, 0, 1), n)
+        box = Part.makeBox(1000, 1000, 1000)
+        box.Placement = App.Placement(c + n * BULK_MARGIN + rot.multVec(V(-500, -500, 0)), rot)
+        part = face.common(box)
+        if not part.Faces:
+            raise RuntimeError("the mount and eye faces do not face each other")
+        return max(part.Faces, key=lambda f: f.Area)
+
+    def outline(face):
+        return face.OuterWire.discretize(Number=BULK_POINTS + 1)[:-1]
+
+    p1 = outline(in_front(f1, c2, n2))
+    p2 = outline(in_front(f2, c1, n1))
+    best = None
+    for rev in (False, True):
+        q = list(reversed(p2)) if rev else p2
+        for k in range(BULK_POINTS):
+            d = sum((p1[i] - q[(i + k) % BULK_POINTS]).Length for i in range(BULK_POINTS))
+            if best is None or d < best[0]:
+                best = (d, [q[(i + k) % BULK_POINTS] for i in range(BULK_POINTS)])
+    p2 = best[1]
+
+    def sunk(ring, n):
+        c = sum(ring, V()) * (1.0 / len(ring))
+        out = []
+        for i, p in enumerate(ring):
+            t = (ring[(i + 1) % len(ring)] - ring[i - 1]).normalize()
+            inward = n.cross(t)
+            if inward.dot(c - p) < 0:
+                inward = -inward
+            out.append(p + inward * BULK_INSET - n * BULK_SINK)
+        return out
+
+    return solid_from_rings([sunk(p1, n1), p1, p2, sunk(p2, n2)])
+
+
+def fused_body(doc, bulk_shape, outer, tunnel):
+    """eye + mount + bulk + tube - tunnel, as one solid."""
+    eye = global_shape(by_label(doc, EYE_BODY))
+    mount = global_shape(by_label(doc, MOUNT_BODY))
+    parts = [eye, mount, bulk_shape, outer]
+    shape = eye
+    for part in parts[1:]:    # one at a time: a multi-fuse can drop a part
+        shape = shape.fuse(part)
+    shape = shape.cut(tunnel).removeSplitter()
+    if len(shape.Solids) != 1:
+        App.Console.PrintWarning("NeckBody has %d solids, not 1\n" % len(shape.Solids))
+    lost = max(p.cut(shape).cut(tunnel).Volume for p in parts)
+    if lost > 0.01:
+        App.Console.PrintWarning("NeckBody lost %.2f mm3 of a part in fusing\n" % lost)
+    return shape.Solids[0] if len(shape.Solids) == 1 else shape
+
+
+def export_stl(path, doc=None, deflection=0.02):
+    """Mesh NeckBody and write it as STL, reporting what a slicer would see."""
+    import MeshPart
+    doc = doc or App.ActiveDocument
+    mesh = MeshPart.meshFromShape(Shape=doc.getObject("NeckBody").Shape,
+                                  LinearDeflection=deflection, AngularDeflection=0.2)
+    mesh.write(path)
+    App.Console.PrintMessage(
+        "%s: %d triangles, %d shell(s), closed %s, non-manifold %s, "
+        "self-intersections %d\n"
+        % (path, mesh.CountFacets, len(mesh.getSeparateComponents()), mesh.isSolid(),
+           mesh.hasNonManifolds(), len(mesh.getSelfIntersections())))
+    return mesh
 
 
 def spine_wire(lay, path):
@@ -374,7 +491,7 @@ def run(doc=None):
             "Neck tube folds over itself (margin %.2f mm): run optimise_path()\n"
             % report["fold"])
 
-    outer = tube(lay, PATH, WALL, 0.0)
+    outer = tube(lay, PATH, WALL, BULK_SINK)
     tunnel = tube(lay, PATH, 0.0, OVERSHOOT)
 
     def feature(name, shape):
@@ -390,6 +507,9 @@ def run(doc=None):
     feature("NeckSpine", spine_wire(lay, PATH))
     feature("NeckOuter", outer)
     feature("NeckTunnel", tunnel)
+    bulk_shape = bulk(doc)
+    feature("NeckBulk", bulk_shape)
+    feature("NeckBody", fused_body(doc, bulk_shape, outer, tunnel))
     doc.recompute()
 
     App.Console.PrintMessage(
