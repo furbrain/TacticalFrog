@@ -7944,7 +7944,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "2.2K 1%"
+		(property "Value" "2.2k 1%"
 			(at 235.204 40.386 90)
 			(effects
 				(font
@@ -8758,7 +8758,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "2.2K 1%"
+		(property "Value" "2.2k 1%"
 			(at 235.458 53.086 90)
 			(effects
 				(font
@@ -9433,7 +9433,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "2.2K 1%"
+		(property "Value" "2.2k 1%"
 			(at 235.458 59.436 90)
 			(effects
 				(font
@@ -9630,7 +9630,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "2.2K 1%"
+		(property "Value" "2.2k 1%"
 			(at 234.95 46.736 90)
 			(effects
 				(font

@@ -2589,6 +2589,143 @@
 			)
 			(embedded_fonts no)
 		)
+		(symbol "Device:Thermistor"
+			(pin_numbers
+				(hide yes)
+			)
+			(pin_names
+				(offset 0)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "TH"
+				(at 2.54 1.27 90)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "Value" "Thermistor"
+				(at -2.54 0 90)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify bottom)
+				)
+			)
+			(property "Footprint" ""
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Datasheet" "~"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "Description" "Temperature dependent resistor"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_keywords" "R res thermistor"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(property "ki_fp_filters" "R_* RV_*"
+				(at 0 0 0)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(hide yes)
+				)
+			)
+			(symbol "Thermistor_0_1"
+				(polyline
+					(pts
+						(xy -1.905 3.175) (xy -1.905 1.905) (xy 1.905 -1.905) (xy 1.905 -3.175)
+					)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "Thermistor_1_1"
+				(rectangle
+					(start -1.016 2.54)
+					(end 1.016 -2.54)
+					(stroke
+						(width 0.254)
+						(type solid)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(pin passive line
+					(at 0 5.08 270)
+					(length 2.54)
+					(name "~"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 0 -5.08 90)
+					(length 2.54)
+					(name "~"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
 		(symbol "MHCI05018-1R0M-R8A:MHCI05018-1R0M-R8A"
 			(pin_numbers
 				(hide yes)
@@ -4174,6 +4311,12 @@
 		(uuid "693764b2-fc62-4ffd-8020-31abefc41a18")
 	)
 	(junction
+		(at 73.66 64.77)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "6a8e3318-eb71-4177-a47b-7ea2a64ce9ea")
+	)
+	(junction
 		(at 144.78 146.05)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -4202,6 +4345,12 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "8e590b44-b563-4463-9ebc-e0dcdad8ab63")
+	)
+	(junction
+		(at 73.66 77.47)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "9b2893ba-e920-4d34-a077-abc2a3b2aa9f")
 	)
 	(junction
 		(at 220.98 33.02)
@@ -4331,7 +4480,7 @@
 	)
 	(wire
 		(pts
-			(xy 57.15 77.47) (xy 78.74 77.47)
+			(xy 57.15 77.47) (xy 73.66 77.47)
 		)
 		(stroke
 			(width 0)
@@ -4488,6 +4637,16 @@
 			(type default)
 		)
 		(uuid "168c7d9f-818c-4671-8107-453efb4ca7f7")
+	)
+	(wire
+		(pts
+			(xy 73.66 64.77) (xy 78.74 64.77)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "178bb010-1d7f-4eff-ace7-8df95c1725d8")
 	)
 	(wire
 		(pts
@@ -4688,6 +4847,16 @@
 			(type default)
 		)
 		(uuid "2cdb12d0-40a6-4faa-ac31-061826900453")
+	)
+	(wire
+		(pts
+			(xy 73.66 77.47) (xy 78.74 77.47)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2d1b90bd-add5-4391-91c1-e745c7ab0598")
 	)
 	(wire
 		(pts
@@ -5088,6 +5257,16 @@
 			(type default)
 		)
 		(uuid "65b5cc1c-332b-450f-8a37-7ae7730de025")
+	)
+	(wire
+		(pts
+			(xy 73.66 76.2) (xy 73.66 77.47)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "65d87ac8-ead2-4632-8ac1-3311a89b6409")
 	)
 	(wire
 		(pts
@@ -5671,6 +5850,16 @@
 	)
 	(wire
 		(pts
+			(xy 73.66 64.77) (xy 73.66 66.04)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "ad95fdd9-2778-431c-b32f-db89bb5a3a1f")
+	)
+	(wire
+		(pts
 			(xy 163.83 30.48) (xy 163.83 33.02)
 		)
 		(stroke
@@ -6151,7 +6340,7 @@
 	)
 	(wire
 		(pts
-			(xy 72.39 64.77) (xy 78.74 64.77)
+			(xy 72.39 64.77) (xy 73.66 64.77)
 		)
 		(stroke
 			(width 0)
@@ -7189,6 +7378,15 @@
 				(hide yes)
 			)
 		)
+		(property "LCSC PN" "C915088"
+			(at 176.53 104.14 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
 		(pin "6"
 			(uuid "b1a95311-f267-4e94-ad15-06702918085f")
 		)
@@ -7638,7 +7836,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "10k"
+		(property "Value" "30.1k"
 			(at 81.28 72.3899 0)
 			(effects
 				(font
@@ -7674,7 +7872,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC PN" "C25744"
+		(property "LCSC PN" "C850952"
 			(at 78.74 71.12 0)
 			(effects
 				(font
@@ -7986,6 +8184,84 @@
 		)
 	)
 	(symbol
+		(lib_id "Device:Thermistor")
+		(at 73.66 71.12 0)
+		(unit 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(dnp no)
+		(uuid "2f84e170-7a98-4c72-ac1b-17dd39661944")
+		(property "Reference" "TH1"
+			(at 67.31 69.596 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "NCP18XH103F03RB"
+			(at 53.34 72.136 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
+			(at 73.66 71.12 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Datasheet" "~"
+			(at 73.66 71.12 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "Description" "Temperature dependent resistor"
+			(at 73.66 71.12 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "LCSC PN" "C13564"
+			(at 73.66 71.12 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(pin "2"
+			(uuid "e5008bc5-014b-4c87-ad89-07a00cd2b263")
+		)
+		(pin "1"
+			(uuid "e92a0320-7e3c-4a9a-b9d3-b4ee1cc5530d")
+		)
+		(instances
+			(project ""
+				(path "/e63e39d7-6ac0-4ffd-8aa3-1841a4541b55/34593d9d-ac4f-487a-b25f-07de99ff85be"
+					(reference "TH1")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "MHCI05018-1R0M-R8A:MHCI05018-1R0M-R8A")
 		(at 176.53 91.44 0)
 		(unit 1)
@@ -8192,7 +8468,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC PN" ""
+		(property "LCSC PN" "C25741"
 			(at 195.58 111.76 0)
 			(effects
 				(font
@@ -9903,7 +10179,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "10k"
+		(property "Value" "5.23k"
 			(at 81.28 60.9599 0)
 			(effects
 				(font
@@ -9939,7 +10215,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC PN" "C25744"
+		(property "LCSC PN" "C852857"
 			(at 78.74 59.69 0)
 			(effects
 				(font
@@ -10017,7 +10293,7 @@
 				(hide yes)
 			)
 		)
-		(property "LCSC PN" ""
+		(property "LCSC PN" "C27016"
 			(at 195.58 99.06 0)
 			(effects
 				(font

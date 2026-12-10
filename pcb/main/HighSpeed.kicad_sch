@@ -6238,7 +6238,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "2.2K 1%"
+		(property "Value" "2.2k 1%"
 			(at 144.78 134.62 90)
 			(effects
 				(font
