@@ -1,0 +1,529 @@
+# -*- coding: utf-8 -*-
+"""Build the tube and tunnel for the camera "neck" of vent.FCStd.
+
+The neck joins the mount to the eye. Through it runs a TUNNEL_W x TUNNEL_H
+(13 x 5) rectangular tunnel, sized for a 20-way 0.5 mm pitch FFC (10.5 mm
+wide), with a uniform wall (WALL, 2 mm) around it, so the tube is 17 x 9.
+Every cross-section of the tunnel and the tube is an exact rectangle, held
+square to the path.
+
+The tunnel runs from the mount's tunnel pocket (MOUNT_POCKET) to the eye's
+(EYE_POCKET), starting and ending where those pockets meet the faces that the
+"Neck Bulk" loft joins (MOUNT_FACE, EYE_FACE). It runs straight for LEAD_IN
+at each end, and follows a smooth curve in between whose two inner control
+points are in PATH below.
+
+A flat cable can twist and can bend across its thickness, but cannot bend
+sideways in its own plane, and its stiffened end cannot follow a fast twist.
+The tunnel rolls so that its long side follows the bend axis where the path
+bends, with the twist kept smooth (TWIST_WEIGHT) elsewhere. Because the cable
+may come out either way up, the twist can finish at any half turn; set
+EXTRA_HALF_TURNS to choose another one.
+
+Running the macro creates or updates:
+  NeckSpine   centre-line of the tunnel
+  NeckOuter   the solid tube (BULK_SINK longer at each end, into the bodies)
+  NeckTunnel  the tunnel (OVERSHOOT longer at each end, for a clean cut)
+  NeckBulk    a clean replacement for the "Neck Bulk" loft
+  NeckBody    eye + mount + NeckBulk + NeckOuter - NeckTunnel: one solid,
+              the part to print
+and recomputes whatever uses them. It does not change how they are connected.
+
+The tube, tunnel and bulk are made of flat triangles, so they mesh exactly:
+curved twisted faces mesh with small overlaps that slicers report as errors.
+The "Neck Bulk" loft overlaps itself (its end faces overlap in space), so
+NeckBulk is lofted between the parts of those faces that lie in front of each
+other instead. To print, export NeckBody alone, or run
+export_stl("/path/vent-body.stl"); do not export a Compound of overlapping
+bodies. It reports the tightest bend, the fastest twist, the
+spare height left for the cable's rigid end (TAB_LENGTH) as it passes the
+worst twist and bend, and the fold margin.
+
+If you move the mount or the eye, re-run the macro. If the numbers it reports
+get worse, run optimise_path() from the Python console, paste the printed PATH
+over the one below, and run the macro again.
+"""
+import json
+import math
+
+import FreeCAD as App
+import Part
+
+V = App.Vector
+
+WALL = 2.0           # wall thickness around the tunnel, mm
+TUNNEL_W = 13.0      # tunnel width, mm (20-way 0.5 mm FFC is 10.5 mm wide)
+TUNNEL_H = 5.0       # tunnel height, mm
+OVERSHOOT = 0.5      # tunnel extends this far past both ends
+N_SECTIONS = 120     # sections used to build the solids
+TWIST_WEIGHT = 0.1   # how strongly fast twisting is avoided (vs hard-way bending)
+EXTRA_HALF_TURNS = 0 # add +-1 to finish the twist half a turn the other way
+LEAD_IN = 2.0        # straight, untwisted length at each end, mm
+CABLE_W = 10.5       # cable width, mm
+CABLE_T = 0.3        # cable (stiffener) thickness, mm
+TAB_LENGTH = 8.0     # length of the cable's rigid stiffened end, mm
+TAB_MARGIN = 0.5     # spare height wanted when the tab is at its worst, mm
+
+# Where the tunnel starts and ends: the pockets that make the tunnel openings
+# in the mount and the eye, and the faces of those bodies the neck joins.
+MOUNT_POCKET = "Mount Cable Opening"   # in "mount"
+EYE_POCKET = "Eye Cable Opening"     # in "eye"
+MOUNT_FACE = "Mount Connection Face"    
+EYE_FACE = "Eye Connection Face"       # in "Neck Bulk": eye Pad003.Face3
+EYE_BODY = "eye"             # labels of the bodies NeckBody joins
+MOUNT_BODY = "mount"
+
+BULK_POINTS = 96     # points around each end of NeckBulk
+BULK_MARGIN = 1.0    # NeckBulk uses only the part of each end face this far
+                     # in front of the other end face
+BULK_SINK = 0.5      # NeckBulk and NeckOuter reach this far into the bodies
+BULK_INSET = 0.5     # ...with NeckBulk's sunk end this far inside its outline
+
+# Curve control data for the current layout: [h1, h2, P2(xyz), P3(xyz)].
+# h1/h2 are the tangent lengths after/before the lead-ins; P2/P3 the inner poles.
+PATH = [12.296, 9.149, -4.481, -38.718, -9.295, 0.51, -55.63, -21.375]
+PATH = [12.295960816162887, 9.148586922474896, -4.481012710338038, -38.71754488555304, -9.295427723220152, 0.5104966689361231, -55.630413297224315, -21.374635800754962]
+
+def by_label(doc, label):
+    objs = doc.getObjectsByLabel(label)
+    if len(objs) != 1:
+        raise RuntimeError("expected one object labelled %r, found %d" % (label, len(objs)))
+    return objs[0]
+
+
+def rect_axes(normal, corners):
+    """Long/short in-plane unit axes and half sizes of a rectangle."""
+    e1 = corners[1] - corners[0]
+    e2 = corners[2] - corners[1]
+    long_e, short_e = (e1, e2) if e1.Length >= e2.Length else (e2, e1)
+    long_ax = V(long_e).normalize()
+    short_ax = normal.cross(long_ax).normalize()
+    return long_ax, short_ax, long_e.Length / 2.0, short_e.Length / 2.0
+
+
+def global_shape(obj):
+    """Copy of obj.Shape in document (global) coordinates."""
+    shape = obj.Shape.copy()
+    shape.Placement = obj.getGlobalPlacement()
+    return shape
+
+
+def opening_on_face(pocket_name, face_name, doc):
+    """Centre, normal and corners of a pocket's rectangle, moved onto a face.
+
+    The pocket's profile sketch is projected along its own normal onto the
+    plane of the face that the neck joins, which gives the tunnel's end.
+    """
+    pocket = doc.getObject(pocket_name)
+    if pocket is None:
+        raise RuntimeError("no object named %r" % pocket_name)
+    sketch = pocket.Profile[0]
+    wire = global_shape(sketch).Wires[0]
+    corners = [v.Point for v in wire.OrderedVertexes]
+    if len(corners) != 4:
+        raise RuntimeError("%s is not a rectangle" % sketch.Label)
+    normal = Part.Face(wire).normalAt(0, 0).normalize()
+    face = global_shape(doc.getObject(face_name)).Faces[0]
+    fc, fn = face.CenterOfMass, face.normalAt(0, 0).normalize()
+    if abs(normal.dot(fn)) < 0.99:
+        raise RuntimeError("%s is not square to %s" % (sketch.Label, face_name))
+    moved = [p - normal * ((p - fc).dot(fn) / normal.dot(fn)) for p in corners]
+    centre = Part.Face(Part.makePolygon(moved + [moved[0]])).CenterOfMass
+    return centre, normal, moved
+
+
+class Layout(object):
+    """The ends of the neck tunnel, read from the document."""
+
+    def __init__(self, doc):
+        self.ca, na, corners_a = opening_on_face(MOUNT_POCKET, MOUNT_FACE, doc)
+        self.ce, ne, corners_e = opening_on_face(EYE_POCKET, EYE_FACE, doc)
+        # Point both normals along the direction of travel a -> e.
+        self.na = na if na.dot(self.ce - self.ca) > 0 else -na
+        self.ne = ne if ne.dot(self.ce - self.ca) > 0 else -ne
+        self.cb = self.ca + self.na * LEAD_IN
+        self.cd = self.ce - self.ne * LEAD_IN
+        self.la, _, open_l, open_s = rect_axes(self.na, corners_a)
+        self.le = rect_axes(self.ne, corners_e)[0]
+        if TUNNEL_W > 2 * open_l + 1e-6 or TUNNEL_H > 2 * open_s + 1e-6:
+            raise RuntimeError("tunnel is larger than the mount opening")
+        self.half_l, self.half_s = TUNNEL_W / 2.0, TUNNEL_H / 2.0
+
+
+def path_curve(lay, path):
+    """Quintic Bezier between the lead-ins, tangent to both ends."""
+    h1, h2 = path[0], path[1]
+    poles = [lay.cb, lay.cb + lay.na * h1, V(*path[2:5]), V(*path[5:8]),
+             lay.cd - lay.ne * h2, lay.cd]
+    curve = Part.BezierCurve()
+    curve.setPoles(poles)
+    return curve
+
+
+def solve_roll(theta, weight, smooth, phi0, phin):
+    """Tridiagonal least squares for the roll angle with fixed end values."""
+    n = len(theta) - 1
+    # Unknowns phi[1..n-1]; equation i: (w_i + 2s) phi_i - s phi_{i-1} - s phi_{i+1} = w_i theta_i
+    a = [-smooth] * (n - 1)
+    b = [weight[i] + 2 * smooth for i in range(1, n)]
+    c = [-smooth] * (n - 1)
+    d = [weight[i] * theta[i] for i in range(1, n)]
+    d[0] += smooth * phi0
+    d[-1] += smooth * phin
+    for i in range(1, n - 1):  # Thomas algorithm
+        m = a[i] / b[i - 1]
+        b[i] -= m * c[i - 1]
+        d[i] -= m * d[i - 1]
+    x = [0.0] * (n - 1)
+    x[-1] = d[-1] / b[-1]
+    for i in range(n - 3, -1, -1):
+        x[i] = (d[i] - c[i] * x[i + 1]) / b[i]
+    return [phi0] + x + [phin]
+
+
+def frames(lay, path, n):
+    """Centre points, tangents and long-axis directions along the curve.
+
+    Uses a rotation-minimising frame (double reflection) started from
+    the mount opening's long axis, plus the roll needed to land on the eye's.
+    Also returns the curvature and principal normal at each point.
+    """
+    curve = path_curve(lay, path)
+    edge = curve.toShape()
+    length = edge.Length
+    params = [edge.getParameterByLength(length * i / n) for i in range(n)]
+    params.append(edge.LastParameter)
+    pts = [curve.value(u) for u in params]
+    tans = [curve.tangent(u)[0].normalize() for u in params]
+    kappa, normals = [], []
+    for u in params:
+        try:
+            k = curve.curvature(u)
+            nv = curve.normal(u) if k > 1e-9 else V(0, 0, 0)
+        except (ValueError, Part.OCCError):  # straight at this point
+            k, nv = 0.0, V(0, 0, 0)
+        kappa.append(k)
+        normals.append(nv)
+    r = lay.la - tans[0] * lay.la.dot(tans[0])
+    r.normalize()
+    longs = [r]
+    for i in range(n):
+        v1 = pts[i + 1] - pts[i]
+        c1 = v1.dot(v1)
+        r_l = r - v1 * (2.0 / c1 * v1.dot(r))
+        t_l = tans[i] - v1 * (2.0 / c1 * v1.dot(tans[i]))
+        v2 = tans[i + 1] - t_l
+        c2 = v2.dot(v2)
+        r = r_l - v2 * (2.0 / c2 * v2.dot(r_l)) if c2 > 1e-15 else r_l
+        r.normalize()
+        longs.append(r)
+    # Ribbon roll: turn the long side towards the bend axis (binormal), so
+    # the path bends the cable across its thickness rather than in its own
+    # plane, while keeping the twist smooth. The roll angle phi (measured
+    # from the rotation-minimising frame) minimises
+    #     sum k^2 (phi - theta)^2  +  TWIST_WEIGHT * sum (dphi/ds)^2
+    # where theta is the binormal's angle and k the curvature: where the
+    # path bends sharply phi follows theta, where it is nearly straight
+    # (e.g. the middle of an S) the twist just flows smoothly through.
+    ds = length / n
+    theta, weight = [], []
+    last = 0.0
+    k_track = 0.1 * max(kappa)  # bend direction is only meaningful where it bends
+    for t, r0, k, nv in zip(tans, longs, kappa, normals):
+        if k < k_track:
+            theta.append(last)
+            weight.append(0.0)
+            continue
+        b = t.cross(nv)
+        ang = math.atan2(b.dot(t.cross(r0)), b.dot(r0))
+        ang += math.pi * round((last - ang) / math.pi)  # a rectangle repeats every half turn
+        theta.append(ang)
+        weight.append(k * k)
+        last = ang
+    # Ends: aligned with the mount opening (angle 0) and the eye opening, each
+    # modulo half a turn.
+    target = lay.le - tans[-1] * lay.le.dot(tans[-1])
+    target.normalize()
+    end_ang = math.atan2(target.dot(tans[-1].cross(longs[-1])), target.dot(longs[-1]))
+    phi0 = math.pi * round(theta[0] / math.pi)
+    phin = end_ang + math.pi * (round((theta[-1] - end_ang) / math.pi) + EXTRA_HALF_TURNS)
+    phi = solve_roll(theta, weight, TWIST_WEIGHT / (ds * ds), phi0, phin)
+    for i in range(n + 1):
+        longs[i] = App.Rotation(tans[i], math.degrees(phi[i])).multVec(longs[i])
+    roll = phi[-1]
+    return curve, pts, tans, longs, kappa, normals, math.degrees(roll)
+
+
+def fold_margin(lay, path, wall=WALL, n=200):
+    """Smallest (bend radius - half-width of the tube in the bend direction).
+
+    Negative means the outside of the tube would fold through itself.
+    """
+    _, _, tans, longs, kappa, normals, _ = frames(lay, path, n)
+    hl, hs = lay.half_l + wall, lay.half_s + wall
+    worst = 1e9
+    for t, lg, k, nv in zip(tans, longs, kappa, normals):
+        if k < 1e-9:
+            continue
+        sh = t.cross(lg)
+        extent = hl * abs(lg.dot(nv)) + hs * abs(sh.dot(nv))
+        worst = min(worst, 1.0 / k - extent)
+    return worst
+
+
+def hard_bend_radius(lay, path, n=200):
+    """Tightest radius at which the cable would have to bend in its own plane."""
+    _, _, _, longs, kappa, normals, _ = frames(lay, path, n)
+    worst = 1e9
+    for lg, k, nv in zip(longs, kappa, normals):
+        hard = k * abs(lg.dot(nv))
+        if hard > 1e-9:
+            worst = min(worst, 1.0 / hard)
+    return worst
+
+
+def path_report(lay, path, n=200):
+    """Measures of how easily a cable passes, plus the fold margin."""
+    curve, _, tans, longs, kappa, _, roll = frames(lay, path, n)
+    length = curve.length()
+    ds = length / n
+    phi = [0.0]
+    for i in range(n):
+        t = tans[i + 1]
+        a = longs[i] - t * longs[i].dot(t)
+        a.normalize()
+        phi.append(phi[-1] + math.degrees(
+            math.atan2(a.cross(longs[i + 1]).dot(t), a.dot(longs[i + 1]))))
+    pad = int(round(LEAD_IN / ds))  # the lead-ins are straight and untwisted
+    phi = [phi[0]] * pad + phi + [phi[-1]] * pad
+    w = max(1, int(round(TAB_LENGTH / ds)))
+    kpad = [0.0] * pad + list(kappa) + [0.0] * pad
+    # A rigid tab spanning w samples: its ends sit at the tunnel's roll there,
+    # so it is tilted by half the twist across it relative to the middle, and
+    # it bows away from a bend by TAB^2 / (8 R). Both use up tunnel height.
+    tab, spare = 0.0, 1e9
+    for i in range(len(phi) - w):
+        twist = abs(phi[i + w] - phi[i])
+        tilt = CABLE_W * math.sin(math.radians(min(twist, 179.0)) / 2.0)
+        bow = TAB_LENGTH ** 2 / 8.0 * max(kpad[i:i + w + 1])
+        tab = max(tab, twist)
+        spare = min(spare, 2 * lay.half_s - CABLE_T - tilt - bow)
+    rate = max(abs(phi[i + 1] - phi[i]) for i in range(len(phi) - 1)) / ds
+    bend = min(1.0 / k for k in kappa if k > 1e-9)
+    return dict(length=length + 2 * LEAD_IN, bend=bend, hard=hard_bend_radius(lay, path, n),
+                twist=rate, tab=tab, spare=spare, roll=roll,
+                fold=fold_margin(lay, path, n=n))
+
+
+def path_score(lay, path):
+    """Higher is better: shorter, with gentle bends and slow twist."""
+    r = path_report(lay, path, n=100)
+    score = -0.05 * r["length"]
+    score -= 5.0 * max(0.0, TAB_MARGIN - r["spare"])
+    score -= 3.0 * max(0.0, 0.5 - r["fold"])
+    score -= 2.0 * max(0.0, 60.0 - r["hard"]) / 30.0
+    return score
+
+
+def rect_ring(centre, tangent, long_dir, half_l, half_s):
+    long_dir = V(long_dir).normalize()
+    short_dir = tangent.cross(long_dir).normalize()
+    return [centre + long_dir * (a * half_l) + short_dir * (b * half_s)
+            for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+
+
+def solid_from_rings(rings):
+    """Closed solid of flat triangles joining matching rings of points."""
+    def tri(p, q, r):
+        if (q - p).cross(r - p).Length > 1e-9:
+            faces.append(Part.Face(Part.makePolygon([p, q, r, p])))
+    faces = []
+    for r0, r1 in zip(rings, rings[1:]):
+        n = len(r0)
+        for i in range(n):
+            a, b, c, d = r0[i], r0[(i + 1) % n], r1[(i + 1) % n], r1[i]
+            tri(a, b, c)
+            tri(a, c, d)
+    for ring in (rings[0], rings[-1]):
+        faces.append(Part.Face(Part.makePolygon(ring + [ring[0]])))
+    solid = Part.Solid(Part.Shell(faces))
+    if solid.Volume < 0:
+        solid.reverse()
+    return solid
+
+
+def tube(lay, path, grow, overshoot):
+    """Solid swept rectangle, ``grow`` mm larger than the tunnel on each side."""
+    _, pts, tans, longs, _, _, _ = frames(lay, path, N_SECTIONS)
+    hl, hs = lay.half_l + grow, lay.half_s + grow
+    rings = [rect_ring(lay.ca - lay.na * overshoot, lay.na, longs[0], hl, hs)]
+    rings += [rect_ring(p, t, lg, hl, hs) for p, t, lg in zip(pts, tans, longs)]
+    rings.append(rect_ring(lay.ce + lay.ne * overshoot, lay.ne, longs[-1], hl, hs))
+    return solid_from_rings(rings)
+
+
+def bulk(doc):
+    """Loft between the mount and eye faces, without overlapping itself.
+
+    Each end face is cut back to the part in front of the other end face,
+    both outlines are resampled to BULK_POINTS points and matched up, and
+    each end gets a chamfered extra ring BULK_SINK deep inside its body, so
+    the loft's sides do not lie along the bodies' own faces.
+    """
+    f1 = global_shape(doc.getObject(MOUNT_FACE)).Faces[0]
+    f2 = global_shape(doc.getObject(EYE_FACE)).Faces[0]
+    c1, c2 = f1.CenterOfMass, f2.CenterOfMass
+    n1, n2 = f1.normalAt(0, 0).normalize(), f2.normalAt(0, 0).normalize()
+    if n1.dot(c2 - c1) < 0:
+        n1 = -n1   # n1 points from the mount face towards the eye
+    if n2.dot(c1 - c2) < 0:
+        n2 = -n2
+
+    def in_front(face, c, n):
+        rot = App.Rotation(V(0, 0, 1), n)
+        box = Part.makeBox(1000, 1000, 1000)
+        box.Placement = App.Placement(c + n * BULK_MARGIN + rot.multVec(V(-500, -500, 0)), rot)
+        part = face.common(box)
+        if not part.Faces:
+            raise RuntimeError("the mount and eye faces do not face each other")
+        return max(part.Faces, key=lambda f: f.Area)
+
+    def outline(face):
+        return face.OuterWire.discretize(Number=BULK_POINTS + 1)[:-1]
+
+    p1 = outline(in_front(f1, c2, n2))
+    p2 = outline(in_front(f2, c1, n1))
+    best = None
+    for rev in (False, True):
+        q = list(reversed(p2)) if rev else p2
+        for k in range(BULK_POINTS):
+            d = sum((p1[i] - q[(i + k) % BULK_POINTS]).Length for i in range(BULK_POINTS))
+            if best is None or d < best[0]:
+                best = (d, [q[(i + k) % BULK_POINTS] for i in range(BULK_POINTS)])
+    p2 = best[1]
+
+    def sunk(ring, n):
+        c = sum(ring, V()) * (1.0 / len(ring))
+        out = []
+        for i, p in enumerate(ring):
+            t = (ring[(i + 1) % len(ring)] - ring[i - 1]).normalize()
+            inward = n.cross(t)
+            if inward.dot(c - p) < 0:
+                inward = -inward
+            out.append(p + inward * BULK_INSET - n * BULK_SINK)
+        return out
+
+    return solid_from_rings([sunk(p1, n1), p1, p2, sunk(p2, n2)])
+
+
+def fused_body(doc, bulk_shape, outer, tunnel):
+    """eye + mount + bulk + tube - tunnel, as one solid."""
+    eye = global_shape(by_label(doc, EYE_BODY))
+    mount = global_shape(by_label(doc, MOUNT_BODY))
+    parts = [eye, mount, bulk_shape, outer]
+    shape = eye
+    for part in parts[1:]:    # one at a time: a multi-fuse can drop a part
+        shape = shape.fuse(part)
+    shape = shape.cut(tunnel).removeSplitter()
+    if len(shape.Solids) != 1:
+        App.Console.PrintWarning("NeckBody has %d solids, not 1\n" % len(shape.Solids))
+    lost = max(p.cut(shape).cut(tunnel).Volume for p in parts)
+    if lost > 0.01:
+        App.Console.PrintWarning("NeckBody lost %.2f mm3 of a part in fusing\n" % lost)
+    return shape.Solids[0] if len(shape.Solids) == 1 else shape
+
+
+def export_stl(path, doc=None, deflection=0.02):
+    """Mesh NeckBody and write it as STL, reporting what a slicer would see."""
+    import MeshPart
+    doc = doc or App.ActiveDocument
+    mesh = MeshPart.meshFromShape(Shape=doc.getObject("NeckBody").Shape,
+                                  LinearDeflection=deflection, AngularDeflection=0.2)
+    mesh.write(path)
+    App.Console.PrintMessage(
+        "%s: %d triangles, %d shell(s), closed %s, non-manifold %s, "
+        "self-intersections %d\n"
+        % (path, mesh.CountFacets, len(mesh.getSeparateComponents()), mesh.isSolid(),
+           mesh.hasNonManifolds(), len(mesh.getSelfIntersections())))
+    return mesh
+
+
+def spine_wire(lay, path):
+    curve = path_curve(lay, path)
+    return Part.Wire([Part.makeLine(lay.ca, lay.cb), curve.toShape(),
+                      Part.makeLine(lay.cd, lay.ce)])
+
+
+def optimise_path(doc=None, iterations=3000, seed=1):
+    """Search for a better path for the current layout and print it.
+
+    Checks folding, bending and twisting, not clashes with the mount or eye:
+    look at the result before using it. Starts from PATH; run it a few times
+    with different seeds if the result is poor.
+    """
+    import random
+    rnd = random.Random(seed)
+    lay = Layout(doc or App.ActiveDocument)
+    best_x = list(PATH)
+    best_f = path_score(lay, best_x)
+    steps = [1.0] * 8
+    for it in range(iterations):
+        x = [v + rnd.gauss(0, s) for v, s in zip(best_x, steps)]
+        if x[0] < 0.5 or x[1] < 0.5:
+            continue
+        f = path_score(lay, x)
+        if f > best_f:
+            best_x, best_f = x, f
+    r = path_report(lay, best_x)
+    App.Console.PrintMessage(
+        "path %.1f mm, bend %.1f mm, spare height for cable end %.2f mm, fold %.2f mm\n"
+        "PATH = %s\n" % (r["length"], r["bend"], r["spare"], r["fold"],
+                          json.dumps([round(v, 3) for v in best_x])))
+    return best_x
+
+
+def run(doc=None):
+    doc = doc or App.ActiveDocument
+    lay = Layout(doc)
+    report = path_report(lay, PATH)
+    if report["fold"] < 0:
+        App.Console.PrintWarning(
+            "Neck tube folds over itself (margin %.2f mm): run optimise_path()\n"
+            % report["fold"])
+
+    outer = tube(lay, PATH, WALL, BULK_SINK)
+    tunnel = tube(lay, PATH, 0.0, OVERSHOOT)
+
+    def feature(name, shape):
+        obj = doc.getObject(name)
+        if obj is None:
+            obj = doc.addObject("Part::Feature", name)
+            if App.GuiUp:
+                obj.ViewObject.Visibility = False
+        obj.Shape = shape
+        obj.touch()
+        return obj
+
+    feature("NeckSpine", spine_wire(lay, PATH))
+    feature("NeckOuter", outer)
+    feature("NeckTunnel", tunnel)
+    bulk_shape = bulk(doc)
+    feature("NeckBulk", bulk_shape)
+    #feature("NeckBody", fused_body(doc, bulk_shape, outer, tunnel))
+    doc.recompute()
+
+    App.Console.PrintMessage(
+        "Neck: path %.1f mm, tightest bend radius %.1f mm, sideways bend radius %.0f mm, "
+        "fastest twist %.1f deg/mm, twist along a %.0f mm cable end %.0f deg, "
+        "spare height for the cable end %.2f mm, total twist %.0f deg, "
+        "fold margin %.2f mm\n"
+        % (report["length"], report["bend"], report["hard"], report["twist"],
+           TAB_LENGTH, report["tab"], report["spare"], report["roll"], report["fold"]))
+    if report["spare"] < 0:
+        App.Console.PrintWarning(
+            "The cable's stiffened end will probably jam: run optimise_path()\n")
+    return report
+
+
+if __name__ == "__main__":
+    run()
