@@ -34,6 +34,7 @@ set(NODES
   beeper
   button_monitor
   calibrate
+  calibrate_aruco
   calibrate_cam_imu
   calibrate_dual
   led_indicator
