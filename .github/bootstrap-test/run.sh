@@ -99,6 +99,8 @@ install -d "$r/etc/NetworkManager/conf.d" "$r/etc/systemd/system/beep_server.ser
 printf '[keyfile]\nunmanaged-devices=interface-name:eth0\n' > "$r/etc/NetworkManager/conf.d/test-container.conf"
 printf '[Unit]\nConditionVirtualization=no\n' > "$r/etc/systemd/system/beep_server.service.d/test.conf"
 tar -C "$r" --numeric-owner -c . | docker import - "$NAME" >/dev/null
+stock_hosts=$(cat "$r/etc/hosts")
+stock_hostname=$(cat "$r/etc/hostname")
 umount "$r"
 losetup -d "$loop"
 rm -rf "$work"
@@ -110,6 +112,10 @@ docker run -d --name "$NAME" --network "$NAME" --privileged --cgroupns=private -
   --stop-signal SIGRTMIN+3 "$NAME" /sbin/init >/dev/null
 booted
 if inside id pi 2>/dev/null; then echo "not a stock system" >&2; exit 1; fi
+# booted() unmounts docker's /etc/hosts and /etc/hostname, which leaves docker's empty placeholders: put the
+# system's own back, as a device has them (written from inside, as docker cp can't)
+printf '%s\n' "$stock_hosts" | docker exec -i "$NAME" sh -c 'cat > /etc/hosts'
+printf '%s\n' "$stock_hostname" | docker exec -i "$NAME" sh -c 'cat > /etc/hostname'
 
 step "Bootstrap"
 # the releases built from this commit are installed below (after a reboot, as by hand), not published ones
@@ -120,6 +126,8 @@ inside env FROG_RELEASE=none bash /root/bootstrap.sh
 for unit in systemd-rfkill.service systemd-rfkill.socket; do
   [ "$(inside systemctl is-enabled "$unit" 2>/dev/null || true)" = masked ] || { echo "$unit isn't masked" >&2; false; }
 done
+# docker's DNS would answer for localhost, but there's no DNS on the hotspot (caddy needs localhost)
+inside grep -qE '^127\.0\.0\.1[[:space:]]+localhost' /etc/hosts || { echo "/etc/hosts has no localhost" >&2; false; }
 if inside grep -qx 'WirelessEnabled=false' /var/lib/NetworkManager/NetworkManager.state 2>/dev/null; then
   echo "NetworkManager has wifi switched off" >&2; false
 fi

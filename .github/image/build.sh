@@ -86,6 +86,8 @@ tar -C "$work/base" --xattrs --xattrs-include='*' --numeric-owner -c . | docker 
 p2_start=$(sfdisk --json "$work/base.img" | python3 -c 'import json,sys; print(json.load(sys.stdin)["partitiontable"]["partitions"][1]["start"])')
 cp "$work/base/etc/fstab" "$work/fstab"
 cp "$work/base/etc/resolv.conf" "$work/resolv.conf"
+cp "$work/base/etc/hosts" "$work/hosts"
+cp "$work/base/etc/hostname" "$work/hostname"
 umount "$work/base/boot/firmware" "$work/base"
 losetup -d "$loop"
 
@@ -107,6 +109,12 @@ docker run -d --name "$NAME" --network "$NAME" --privileged --cgroupns=private -
   --env container=docker --tmpfs /run --tmpfs /run/lock \
   --stop-signal SIGRTMIN+3 "$NAME-boot" /sbin/init >/dev/null
 booted
+# booted() unmounts docker's /etc/hosts and /etc/hostname, which leaves docker's empty placeholders, and those
+# are what docker export writes: put Raspberry Pi OS's back for bootstrap.sh to edit (without its localhost
+# line, caddy can't start its admin endpoint when there's no DNS, as on the hotspot)
+# (written from inside: docker cp can't, as docker still has them down as mounts)
+docker exec -i "$NAME" sh -c 'cat > /etc/hosts' < "$work/hosts"
+docker exec -i "$NAME" sh -c 'cat > /etc/hostname' < "$work/hostname"
 inside mkdir -p /boot/firmware
 inside test -f /boot/firmware/config.txt
 
@@ -204,6 +212,10 @@ grep -q 'init=/usr/lib/raspberrypi-sys-mods/firstboot' "$r/boot/firmware/cmdline
   { echo "cmdline.txt has lost the first boot resize" >&2; false; }
 grep -q '^# BEGIN TacticalFrog' "$r/boot/firmware/config.txt" || { echo "config.txt wasn't set up" >&2; false; }
 grep -q 'rfkill.default_state=1' "$r/boot/firmware/cmdline.txt" || { echo "wifi would start blocked" >&2; false; }
+grep -qE '^127\.0\.0\.1[[:space:]]+localhost' "$r/etc/hosts" || { echo "/etc/hosts has no localhost" >&2; false; }
+grep -qE "^127\.0\.1\.1[[:space:]]+frog\$" "$r/etc/hosts" || { echo "/etc/hosts doesn't name the device" >&2; false; }
+[ "$(cat "$r/etc/hostname")" = frog ] || { echo "/etc/hostname isn't frog" >&2; false; }
+cat "$r/etc/hosts"
 [ "$(readlink "$r/etc/systemd/system/systemd-rfkill.service")" = /dev/null ] || { echo "systemd-rfkill isn't masked" >&2; false; }
 # Raspberry Pi OS ships NetworkManager with wifi switched off
 grep -qx 'WirelessEnabled=true' "$r/var/lib/NetworkManager/NetworkManager.state" ||
