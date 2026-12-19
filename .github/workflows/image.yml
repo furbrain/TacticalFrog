@@ -5,7 +5,7 @@
 #  - by hand: from a TacticalFrog release (with the orb_slam3 and OpenMVS releases its RELEASES names), attached
 #    to it, or with no tag, from this commit and its submodules
 #  - on pushes to claude/ branches that change it: from that commit, to test it
-# The image is kept as an artifact for a few days either way.
+# The image is also kept as an artifact of the run for 30 days.
 name: Disk image
 
 on:
@@ -96,7 +96,7 @@ jobs:
           name: image
           path: out/*.img.xz*
           compression-level: 0 # it's compressed already
-          retention-days: 5
+          retention-days: 30
 
       - name: Attach it to the release
         if: ${{ inputs.tag }}

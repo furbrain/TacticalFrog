@@ -16,7 +16,7 @@ once by `bootstrap.sh`.
 
 Each release has a disk image, `tacticalfrog-VERSION-cm5.img.xz`: Raspberry Pi OS Lite (bookworm) with
 everything below already done and all three releases installed. Images over GitHub's 2GB limit for release
-files are only an artifact of the "Disk image" workflow run, kept for 5 days.
+files are only an artifact of the "Disk image" workflow run, kept for 30 days.
 
 1. Write it to the SD card or eMMC with Raspberry Pi Imager ("Use custom"), or any image writer.
    Imager's OS customisation can set a password and turn on SSH. The username must be `pi`, as TacticalFrog
