@@ -120,6 +120,9 @@ inside env FROG_RELEASE=none bash /root/bootstrap.sh
 for unit in systemd-rfkill.service systemd-rfkill.socket; do
   [ "$(inside systemctl is-enabled "$unit" 2>/dev/null || true)" = masked ] || { echo "$unit isn't masked" >&2; false; }
 done
+if inside grep -qx 'WirelessEnabled=false' /var/lib/NetworkManager/NetworkManager.state 2>/dev/null; then
+  echo "NetworkManager has wifi switched off" >&2; false
+fi
 
 step "Reboot, with no releases yet"
 reboot_it

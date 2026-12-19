@@ -645,6 +645,11 @@ EOF
   # boot, and Raspberry Pi OS blocks them all to start with (rfkill default_state=0 in its modprobe.d, which
   # edit_cmdline overrides)
   systemctl mask systemd-rfkill.service systemd-rfkill.socket
+  # and NetworkManager has a wifi switch of its own, which Raspberry Pi OS ships off (as raspi-config does when
+  # it sets the wifi country, switch it on)
+  if systemctl -q is-active NetworkManager.service; then nmcli radio wifi on || true; fi
+  local nm_state=/var/lib/NetworkManager/NetworkManager.state
+  if [ -f "$nm_state" ]; then sed -i 's/^WirelessEnabled=.*/WirelessEnabled=true/' "$nm_state"; fi
   if is_pi && [ "$FROG_IMAGE" != 1 ]; then rfkill unblock wifi || warn "couldn't unblock wifi"; fi
 }
 
