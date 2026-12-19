@@ -505,7 +505,7 @@ edit_config_txt() {
   new=$(mktemp)
   # drop our old block, and comment out anything that would clash with it
   sed -e "/^$begin\$/,/^$end\$/d" "$file" | sed -E \
-    -e 's/^[[:space:]]*(camera_auto_detect=|display_auto_detect=|dtparam=ant[12])/#&/' \
+    -e 's/^[[:space:]]*(camera_auto_detect=|display_auto_detect=)/#&/' \
     -e 's/^[[:space:]]*dtoverlay=(dwc2|arducam-pivariety|i2c1-pi5|i2c3-pi5|pwm)(,|[[:space:]]|$)/#&/' > "$new"
   cat >> "$new" <<EOF
 $begin
@@ -523,7 +523,6 @@ dtoverlay=i2c3-pi5,pins_14_15,baudrate=100000
 dtoverlay=arducam-pivariety,cam0
 dtoverlay=arducam-pivariety,cam1
 dtoverlay=pwm,pin=19,func=2
-dtparam=ant2
 $end
 EOF
   cp "$new" "$file"

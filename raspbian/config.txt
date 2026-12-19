@@ -56,4 +56,3 @@ dtoverlay=i2c3-pi5,pins_14_15,baudrate=100000
 dtoverlay=arducam-pivariety,cam0
 dtoverlay=arducam-pivariety,cam1
 dtoverlay=pwm,pin=19,func=2
-dtparam=ant2
