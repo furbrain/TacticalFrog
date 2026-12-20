@@ -1,6 +1,9 @@
 [Unit]
 Description=ROS2 launch for tactical_frog/all.yaml
-After=network.target
+# ROS 2 discovery needs the multicast route on lo, which multicast-loopback adds; detect_hardware loads the
+# camera overlays and writes /run/hardware.env, which ros_env.sh reads
+After=network.target multicast-loopback.service detect_hardware.service
+Wants=multicast-loopback.service detect_hardware.service
 
 [Service]
 Type=simple

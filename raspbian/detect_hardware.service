@@ -1,0 +1,16 @@
+# systemd unit file for camera detection
+# Powers up CAM0, probes the I2C busses for the camera model, loads the
+# matching device tree overlays and writes /run/hardware.env
+[Unit]
+Description=Detect hardware and load their device tree overlays
+Before=ros2_tactical_frog.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# needs root for pinctrl and dtoverlay
+ExecStart=/usr/bin/python3 /opt/TacticalFrog/current/raspbian/detect_hardware.py
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
