@@ -35,7 +35,8 @@ CAMERA_MODELS = {
     },
     'B0568': {  
         'env': {
-            # TODO: tuning file for imx335 if the default isn't good enough
+            'LIBCAMERA_RPI_TUNING_FILE': os.path.join(
+                get_package_share_directory('tactical_frog'), 'config/imx335.json'),
             'LIBCAMERA_LOG_LEVELS': '*:WARN',
         },
         'params': {
