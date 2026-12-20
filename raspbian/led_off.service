@@ -1,0 +1,17 @@
+[Unit]
+Description=Turn off the LP5815 status LED at shutdown
+# Stopped after ros2_tactical_frog at shutdown, so the LED node can't relight it.
+# The LED board runs from 3V3, which stays up after halt, and its pattern engine
+# keeps running on its own unless the chip is reset.
+After=ros2_tactical_frog.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+# reset the chip (registers back to defaults), then clear the chip-enable bit
+ExecStop=-/usr/sbin/i2cset -y 1 0x2d 0x0e 0xcc
+ExecStop=-/usr/sbin/i2cset -y 1 0x2d 0x00 0x00
+
+[Install]
+WantedBy=multi-user.target
