@@ -243,12 +243,12 @@ nmcli general permissions | grep modify.system # should say yes
 #install systemd services
 # caddy.service and smbd.service replace the packaged units so they use the configs in raspbian/
 cd /etc/systemd/system
-for u in beep_server caddy gunicorn led_off multicast-loopback ros2_tactical_frog smbd; do
+for u in beep_server caddy gunicorn multicast-loopback ros2_tactical_frog smbd; do
   sudo ln -sfn /opt/TacticalFrog/current/raspbian/$u.service $u.service
 done
 sudo systemctl daemon-reload
-sudo systemctl reenable beep_server caddy gunicorn led_off multicast-loopback ros2_tactical_frog smbd
-sudo systemctl restart beep_server caddy gunicorn led_off multicast-loopback ros2_tactical_frog smbd
+sudo systemctl reenable beep_server caddy gunicorn multicast-loopback ros2_tactical_frog smbd
+sudo systemctl restart beep_server caddy gunicorn multicast-loopback ros2_tactical_frog smbd
 
 #reload caddy after editing raspbian/Caddyfile (no sudo needed)
 caddy reload --config /opt/TacticalFrog/current/raspbian/Caddyfile

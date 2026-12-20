@@ -1,5 +1,5 @@
 # systemd unit file for camera detection
-# Powers up CAM0, probes the I2C busses for the camera model, loads the
+# Sets the bootloader to cut 3V3 on halt (POWER_OFF_ON_HALT=1), powers up CAM0, probes the I2C busses for the camera model, loads the
 # matching device tree overlays and writes /run/hardware.env
 [Unit]
 Description=Detect hardware and load their device tree overlays
