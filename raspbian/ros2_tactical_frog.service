@@ -1,6 +1,7 @@
 [Unit]
 Description=ROS2 launch for tactical_frog/all.yaml
-After=network.target
+After=network.target detect_hardware.service
+Wants=detect_hardware.service
 
 [Service]
 Type=simple
