@@ -4,6 +4,16 @@ set -e
 source /opt/ros/jazzy/setup.bash
 source "$HOME/ros2_ws/install/setup.bash"
 
+# FOUND_CAM etc., written by detect_hardware.py (see detect_hardware.service); absent on a machine without it
+hw_env=/run/hardware.env
+if [ -f "$hw_env" ]; then
+  set -a
+  source "$hw_env"
+  set +a
+else
+  echo "ros_env.sh: no $hw_env, hardware not detected" >&2
+fi
+
 # use_package <name> <prefix>: put a colcon-built package ahead of the workspace's copy
 use_package() {
   # must be set: otherwise package.sh uses the path it was built in, rather than <prefix>
