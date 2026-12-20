@@ -489,7 +489,7 @@ setup_boot() {
   if [ "$FROG_IMAGE" != 1 ] && ! grep -qa 'Compute Module 5' /proc/device-tree/model; then
     warn "this isn't a CM5, which is all that's supported"
   fi
-  # config.txt is the release's raspbian/config.txt, put in place by its install_system.sh with the units
+  # config.txt is the release's raspbian/config.txt, put in place by install_release_system
   [ -f "$BOOT/config.txt" ] || warn "no $BOOT/config.txt: TacticalFrog's raspbian/config.txt can't be installed"
   [ ! -f "$BOOT/cmdline.txt" ] || edit_cmdline "$BOOT/cmdline.txt"
 }
@@ -617,6 +617,42 @@ EOF
   if is_pi && [ "$FROG_IMAGE" != 1 ]; then rfkill unblock wifi || warn "couldn't unblock wifi"; fi
 }
 
+# Put the TacticalFrog release's units and config.txt in place: every raspbian/*.service is linked into
+# /etc/systemd/system (through /opt/TacticalFrog/current, so the links follow updates) and enabled as its
+# [Install] WantedBy= says (units without one, such as tacticalfrog-update, are only linked), and
+# raspbian/config.txt becomes /boot/firmware/config.txt, the original kept as config.txt.pre-tacticalfrog (a
+# change takes effect at the next reboot). --restart then restarts the enabled units. tacticalfrog-await-releases
+# has a copy of it, for releases installed after bootstrap.sh.
+install_release_system() {
+  local release=/opt/TacticalFrog/current/raspbian systemd_dir=/etc/systemd/system boot_config=/boot/firmware/config.txt
+  local file unit target targets enabled=()
+  [ -d "$release" ] || return 0
+  for file in "$release"/*.service; do
+    [ -e "$file" ] || continue
+    unit=$(basename "$file")
+    # wants links made afresh, in case WantedBy changed
+    find "$systemd_dir" -mindepth 2 -maxdepth 2 -path '*.wants/*' -name "$unit" -type l -delete
+    ln -sfn "$file" "$systemd_dir/$unit"
+    targets=$(sed -n 's/^[[:space:]]*WantedBy=//p' "$file")
+    for target in $targets; do
+      mkdir -p "$systemd_dir/$target.wants"
+      ln -sfn "$systemd_dir/$unit" "$systemd_dir/$target.wants/$unit"
+    done
+    [ -z "$targets" ] || enabled+=("$unit")
+  done
+  echo "TacticalFrog units: ${enabled[*]}"
+  if [ -f "$boot_config" ] && [ -f "$release/config.txt" ] && ! cmp -s "$release/config.txt" "$boot_config"; then
+    [ -e "$boot_config.pre-tacticalfrog" ] || cp "$boot_config" "$boot_config.pre-tacticalfrog"
+    cp "$release/config.txt" "$boot_config"
+    sync
+    echo "$boot_config is now TacticalFrog's raspbian/config.txt: it takes effect at the next reboot"
+  fi
+  systemctl daemon-reload
+  if [ "${1:-}" = --restart ] && [ "${#enabled[@]}" -gt 0 ]; then
+    systemctl --no-block restart "${enabled[@]}"
+  fi
+}
+
 setup_services() {
   step "Services"
   # the packaged caddy, smbd and friends started when they were installed; the release's replace them
@@ -625,15 +661,15 @@ setup_services() {
   systemctl mask --now samba-ad-dc.service
   systemctl enable wsdd.service
 
-  # The release's units and config.txt are put in place by its raspbian/install_system.sh: by install_releases,
-  # or by tacticalfrog-await-releases if the releases are installed later. Run again, keep them up to date
-  if [ -x /opt/TacticalFrog/current/raspbian/install_system.sh ]; then
-    /opt/TacticalFrog/current/raspbian/install_system.sh
-  fi
+  # The release's units and config.txt are put in place by install_releases, or by tacticalfrog-await-releases
+  # if the releases are installed later. Run again, this keeps them up to date
+  install_release_system
 
   # start everything when the last release arrives, so that it doesn't need another reboot
-  cat > /usr/local/sbin/tacticalfrog-await-releases <<'EOF'
-#!/bin/bash
+  {
+    echo '#!/bin/bash'
+    declare -f install_release_system
+    cat <<'EOF'
 ready() {
   [ -f /opt/TacticalFrog/current/raspbian/ros_env.sh ] &&
     [ -f /opt/orb_slam3/current/share/orb_slam3/package.bash ] &&
@@ -642,8 +678,9 @@ ready() {
 until ready; do sleep 5; done
 sleep 10 # in case one is still being copied
 # its units, and config.txt (which needs a reboot), then start them
-exec /opt/TacticalFrog/current/raspbian/install_system.sh --restart
+install_release_system --restart
 EOF
+  } > /usr/local/sbin/tacticalfrog-await-releases
   chmod 755 /usr/local/sbin/tacticalfrog-await-releases
 
   cat > /etc/systemd/system/tacticalfrog-await-releases.service <<'EOF'
@@ -756,7 +793,7 @@ install_releases() {
     ln -sfn "$folder" "/opt/$name/current"
     rm -f "$tarball" "$tarball.sha256"
   done
-  /opt/TacticalFrog/current/raspbian/install_system.sh
+  install_release_system
   RELEASES_INSTALLED=$tag
 }
 

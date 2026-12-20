@@ -147,8 +147,8 @@ inside bash -c '
   lsinitramfs /boot/firmware/initramfs_2712 | grep -q "scripts/local-premount/firstboot"'
 
 step "Check it starts"
-# as tacticalfrog-await-releases does when the last release arrives: its units and config.txt, then start them
-inside /opt/TacticalFrog/current/raspbian/install_system.sh --restart
+# what happens when the last release arrives on a device: the release's units and config.txt, then start them
+inside /usr/local/sbin/tacticalfrog-await-releases
 for unit in caddy gunicorn smbd ros2_tactical_frog; do
   for _ in $(seq 1 60); do inside systemctl is-active --quiet "$unit" && break; sleep 3; done
   inside systemctl is-active --quiet "$unit"

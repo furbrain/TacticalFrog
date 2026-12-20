@@ -307,6 +307,19 @@ def fetch(name: str, tag: str, commit: str | None, progress) -> Path:
             f.unlink(missing_ok=True)
 
 
+def release_units() -> list:
+    """The enabled units that bootstrap.sh linked to the TacticalFrog release. A unit that a new release adds
+    isn't installed by an update: run bootstrap.sh again, or link it by hand"""
+    systemd = Path("/etc/systemd/system")
+    release = str(current("TacticalFrog") / "raspbian") + "/"
+    units = set()
+    for wanted in systemd.glob("*.wants/*.service"):
+        unit = systemd / wanted.name
+        if unit.is_symlink() and os.readlink(unit).startswith(release):
+            units.add(wanted.name)
+    return sorted(units)
+
+
 def switch(name: str, folder: Path):
     """Point /opt/<name>/current at folder, in one step"""
     tmp = OPT / name / ".current.new"
@@ -354,8 +367,10 @@ def install():
     progress(f"Switching to TacticalFrog {tag}")
     for name in REPOS:
         switch(name, folders[name])
-    # the new release's units (and config.txt, for the next reboot), then restart them
-    subprocess.run([str(current("TacticalFrog") / "raspbian" / "install_system.sh"), "--restart"], check=True)
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    units = release_units()
+    if units:
+        subprocess.run(["systemctl", "--no-block", "restart"] + units, check=True)
     for name in REPOS:  # keep the new ones, and the ones they replaced to go back to
         prune(name, {folders[name].name, before[name]["folder"] or ""})
     set_status("done", f"Updated to TacticalFrog {tag}", version=version_name(tag),

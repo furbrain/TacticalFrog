@@ -75,17 +75,19 @@ journalctl -u tacticalfrog-update
 ```
 
 The previous versions are kept. To go back, point the three `current` links at them again (`ls /opt/NAME`
-shows what's there), then put that TacticalFrog release's services and `config.txt` back in place and restart
-the services:
+shows what's there), then restart the services:
 ```bash
-sudo /opt/TacticalFrog/current/raspbian/install_system.sh --restart
+sudo systemctl daemon-reload
+```
+```bash
+sudo systemctl restart multicast-loopback beep_server caddy smbd gunicorn detect_hardware ros2_tactical_frog
 ```
 
-The services and the boot configuration come from the TacticalFrog release: every `raspbian/*.service` is
-installed and enabled as its `[Install] WantedBy=` says, and `raspbian/config.txt` becomes
-`/boot/firmware/config.txt` (the original is kept as `config.txt.pre-tacticalfrog`). That's done by
-`raspbian/install_system.sh`, which bootstrap.sh and updates run, so adding a service or changing `config.txt`
-only needs a new release. A `config.txt` change takes effect at the next reboot.
+bootstrap.sh installs the TacticalFrog release's services and boot configuration: every `raspbian/*.service` is
+linked and enabled as its `[Install] WantedBy=` says, and `raspbian/config.txt` becomes
+`/boot/firmware/config.txt` (the original is kept as `config.txt.pre-tacticalfrog`). An update doesn't install
+a service that a new release adds, or a changed `config.txt`: run bootstrap.sh again for those, or put them in
+place by hand.
 
 ## Making a release
 

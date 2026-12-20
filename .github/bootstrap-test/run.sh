@@ -148,7 +148,7 @@ for name in OpenMVS orb_slam3 TacticalFrog; do
 done
 
 step "It starts by itself"
-# every unit in the release is installed (install_system.sh, run by tacticalfrog-await-releases)
+# every unit in the release is installed (by tacticalfrog-await-releases, as they arrived after bootstrap.sh)
 retry 120 inside bash -c 'for f in /opt/TacticalFrog/current/raspbian/*.service; do
   systemctl cat "$(basename "$f")" >/dev/null 2>&1 || exit 1; done'
 check_running
