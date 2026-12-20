@@ -47,7 +47,6 @@ jobs:
       - name: Build
         if: steps.cache.outputs.cache-hit != 'true'
         env:
-          NAME: ${{ matrix.name }}
           REPO: ${{ matrix.repo }}
           COMMIT: ${{ steps.commit.outputs.sha }}
         run: |
@@ -60,9 +59,6 @@ jobs:
           fi
           script=$RUNNER_TEMP/build.sh
           cp "$src/.github/release/build.sh" "$script"
-          # OpenMVS's pipeline test currently fails on reconstruction quality. That's not what is being tested
-          # here and these builds aren't published, so run only its unit tests.
-          if [ "$NAME" = OpenMVS ]; then sed -i 's/^for n in 0 1; do/for n in 0; do/' "$script"; fi
           mkdir -p out
           docker run --rm -v "$src:/src:ro" -v "$script:/build.sh:ro" -v "$PWD/out:/out" \
             -e VERSION=boottest -e COMMIT="$COMMIT" debian:bookworm bash /build.sh

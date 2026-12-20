@@ -19,8 +19,9 @@ everything below already done and all three releases installed. Images over GitH
 files are only an artifact of the "Disk image" workflow run, kept for 30 days.
 
 1. Write it to the SD card or eMMC with Raspberry Pi Imager ("Use custom"), or any image writer.
-   Imager's OS customisation can set a password and turn on SSH. The username must be `pi`, as TacticalFrog
-   needs it. Without customisation, `pi` has no password, so you can't log in, but the web UI still works.
+   `pi`'s password is `Natt3rj4ck`: change it with `sudo passwd pi`. SSH is off until there's an empty file
+   called `ssh` on the boot partition, or Raspberry Pi Imager's OS customisation turns it on. Imager can set a
+   different password too, but the username must stay `pi`, as TacticalFrog needs it.
 2. Boot it. The first boot grows it to fill the card and reboots, which takes a minute or two.
 3. Join the "TacticalFrog" wifi hotspot and go to http://frog.local, then calibrate the cameras and IMU.
 
@@ -74,13 +75,17 @@ journalctl -u tacticalfrog-update
 ```
 
 The previous versions are kept. To go back, point the three `current` links at them again (`ls /opt/NAME`
-shows what's there), then reload the services, as their unit files come from the TacticalFrog release:
+shows what's there), then put that TacticalFrog release's services and `config.txt` back in place and restart
+the services:
 ```bash
-sudo systemctl daemon-reload
+sudo /opt/TacticalFrog/current/raspbian/install_system.sh --restart
 ```
-```bash
-sudo systemctl restart multicast-loopback beep_server caddy smbd gunicorn ros2_tactical_frog
-```
+
+The services and the boot configuration come from the TacticalFrog release: every `raspbian/*.service` is
+installed and enabled as its `[Install] WantedBy=` says, and `raspbian/config.txt` becomes
+`/boot/firmware/config.txt` (the original is kept as `config.txt.pre-tacticalfrog`). That's done by
+`raspbian/install_system.sh`, which bootstrap.sh and updates run, so adding a service or changing `config.txt`
+only needs a new release. A `config.txt` change takes effect at the next reboot.
 
 ## Making a release
 

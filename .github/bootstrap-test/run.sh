@@ -128,6 +128,7 @@ for unit in systemd-rfkill.service systemd-rfkill.socket; do
 done
 # docker's DNS would answer for localhost, but there's no DNS on the hotspot (caddy needs localhost)
 inside grep -qE '^127\.0\.0\.1[[:space:]]+localhost' /etc/hosts || { echo "/etc/hosts has no localhost" >&2; false; }
+[ "$(inside passwd -S pi | cut -d' ' -f2)" = P ] || { echo "pi has no password" >&2; false; }
 if inside grep -qx 'WirelessEnabled=false' /var/lib/NetworkManager/NetworkManager.state 2>/dev/null; then
   echo "NetworkManager has wifi switched off" >&2; false
 fi
@@ -147,6 +148,9 @@ for name in OpenMVS orb_slam3 TacticalFrog; do
 done
 
 step "It starts by itself"
+# every unit in the release is installed (install_system.sh, run by tacticalfrog-await-releases)
+retry 120 inside bash -c 'for f in /opt/TacticalFrog/current/raspbian/*.service; do
+  systemctl cat "$(basename "$f")" >/dev/null 2>&1 || exit 1; done'
 check_running
 
 step "The releases load"

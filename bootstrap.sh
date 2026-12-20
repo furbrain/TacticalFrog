@@ -32,6 +32,8 @@ FROG_RELEASE=${FROG_RELEASE:-latest}
 # the services in the release run as pi, with these paths, so these aren't settings
 FROG_USER=pi
 FROG_HOME=/home/pi
+# pi's password unless it already has one: change it with  sudo passwd pi
+FROG_PASSWORD=Natt3rj4ck
 WS=$FROG_HOME/ros2_ws
 BOOT=/boot/firmware
 CACHE=/var/cache/tacticalfrog-bootstrap
@@ -191,16 +193,6 @@ PIP_PACKAGES=(
   colcon-pkg-config==0.1.0 colcon-powershell==0.4.0 colcon-python-setup-py==0.2.9
   colcon-recursive-crawl==0.2.3 colcon-ros==0.5.0 colcon-test-result==0.3.8 colcon-zsh==0.5.0
 )
-
-# units in the TacticalFrog release, and what they are WantedBy
-UNITS='
-beep_server          default.target
-caddy                multi-user.target
-gunicorn             multi-user.target
-multicast-loopback   multi-user.target
-ros2_tactical_frog   multi-user.target
-smbd                 multi-user.target
-'
 
 # ---------------------------------------------------------------------------------------------------------
 
@@ -363,7 +355,13 @@ setup_user() {
   fi
   [ "$(getent passwd "$FROG_USER" | cut -d: -f6)" = "$FROG_HOME" ] || die "$FROG_USER's home must be $FROG_HOME"
   if [ "$(passwd -S "$FROG_USER" | cut -d' ' -f2)" != P ]; then
-    warn "$FROG_USER has no password: set one with 'sudo passwd $FROG_USER' to be able to log in as it"
+    echo "$FROG_USER:$FROG_PASSWORD" | chpasswd
+    echo "$FROG_USER's password is now the default, $FROG_PASSWORD: change it with  sudo passwd $FROG_USER"
+  fi
+  # Raspberry Pi OS only starts the console login once its first boot wizard has set a password
+  if [ -e /lib/systemd/system/getty@.service ] && [ ! -e /etc/systemd/system/getty.target.wants/getty@tty1.service ]; then
+    install -d /etc/systemd/system/getty.target.wants
+    ln -s /lib/systemd/system/getty@.service /etc/systemd/system/getty.target.wants/getty@tty1.service
   fi
   for group in gpio i2c spi; do
     getent group "$group" >/dev/null || groupadd --system "$group"
@@ -491,42 +489,9 @@ setup_boot() {
   if [ "$FROG_IMAGE" != 1 ] && ! grep -qa 'Compute Module 5' /proc/device-tree/model; then
     warn "this isn't a CM5, which is all that's supported"
   fi
-  if [ ! -f "$BOOT/config.txt" ]; then
-    warn "no $BOOT/config.txt: set up the overlays in raspbian/config.txt by hand"
-    return 0
-  fi
-  edit_config_txt "$BOOT/config.txt"
+  # config.txt is the release's raspbian/config.txt, put in place by its install_system.sh with the units
+  [ -f "$BOOT/config.txt" ] || warn "no $BOOT/config.txt: TacticalFrog's raspbian/config.txt can't be installed"
   [ ! -f "$BOOT/cmdline.txt" ] || edit_cmdline "$BOOT/cmdline.txt"
-}
-
-edit_config_txt() {
-  local file=$1 begin='# BEGIN TacticalFrog' end='# END TacticalFrog' new
-  [ -e "$file.pre-tacticalfrog" ] || cp "$file" "$file.pre-tacticalfrog"
-  new=$(mktemp)
-  # drop our old block, and comment out anything that would clash with it
-  sed -e "/^$begin\$/,/^$end\$/d" "$file" | sed -E \
-    -e 's/^[[:space:]]*(camera_auto_detect=|display_auto_detect=)/#&/' \
-    -e 's/^[[:space:]]*dtoverlay=(dwc2|arducam-pivariety|i2c1-pi5|i2c3-pi5|pwm)(,|[[:space:]]|$)/#&/' > "$new"
-  cat >> "$new" <<EOF
-$begin
-[all]
-arm_64bit=1
-i2c_arm=on
-i2c_dsi_csi=on
-camera_auto_detect=0
-display_auto_detect=0
-[cm5]
-dtoverlay=dwc2,dr_mode=peripheral
-dtoverlay=i2c1-pi5,baudrate=400000
-dtoverlay=i2c3-pi5,pins_14_15,baudrate=100000
-[all]
-dtoverlay=arducam-pivariety,cam0
-dtoverlay=arducam-pivariety,cam1
-dtoverlay=pwm,pin=19,func=2
-$end
-EOF
-  cp "$new" "$file"
-  rm -f "$new"
 }
 
 edit_cmdline() {
@@ -660,17 +625,11 @@ setup_services() {
   systemctl mask --now samba-ad-dc.service
   systemctl enable wsdd.service
 
-  # systemctl enable won't take units that don't exist yet, so make the same links it would
-  local unit target
-  while read -r unit target; do
-    [ -n "$unit" ] || continue
-    install -d "/etc/systemd/system/$target.wants"
-    ln -sfn "/opt/TacticalFrog/current/raspbian/$unit.service" "/etc/systemd/system/$unit.service"
-    ln -sfn "/etc/systemd/system/$unit.service" "/etc/systemd/system/$target.wants/$unit.service"
-  done <<< "$UNITS"
-  # not enabled: the web UI starts it
-  ln -sfn /opt/TacticalFrog/current/raspbian/tacticalfrog-update.service \
-    /etc/systemd/system/tacticalfrog-update.service
+  # The release's units and config.txt are put in place by its raspbian/install_system.sh: by install_releases,
+  # or by tacticalfrog-await-releases if the releases are installed later. Run again, keep them up to date
+  if [ -x /opt/TacticalFrog/current/raspbian/install_system.sh ]; then
+    /opt/TacticalFrog/current/raspbian/install_system.sh
+  fi
 
   # start everything when the last release arrives, so that it doesn't need another reboot
   cat > /usr/local/sbin/tacticalfrog-await-releases <<'EOF'
@@ -682,8 +641,8 @@ ready() {
 }
 until ready; do sleep 5; done
 sleep 10 # in case one is still being copied
-systemctl daemon-reload
-exec systemctl --no-block restart multicast-loopback beep_server caddy smbd gunicorn ros2_tactical_frog
+# its units, and config.txt (which needs a reboot), then start them
+exec /opt/TacticalFrog/current/raspbian/install_system.sh --restart
 EOF
   chmod 755 /usr/local/sbin/tacticalfrog-await-releases
 
@@ -797,6 +756,7 @@ install_releases() {
     ln -sfn "$folder" "/opt/$name/current"
     rm -f "$tarball" "$tarball.sha256"
   done
+  /opt/TacticalFrog/current/raspbian/install_system.sh
   RELEASES_INSTALLED=$tag
 }
 
@@ -873,6 +833,7 @@ EOF
 
 Later releases install themselves from the web page, Settings > Software update, which updates all three together.
 
+$FROG_USER's password is $FROG_PASSWORD unless it already had one: change it with  sudo passwd $FROG_USER
 Optional, for the "frog" file sharing login that Windows needs:  sudo smbpasswd -a $FROG_USER
 EOF
   for w in "${WARNINGS[@]}"; do echo "WARNING: $w"; done

@@ -147,9 +147,8 @@ inside bash -c '
   lsinitramfs /boot/firmware/initramfs_2712 | grep -q "scripts/local-premount/firstboot"'
 
 step "Check it starts"
-# as tacticalfrog-await-releases does when the last release arrives
-inside systemctl daemon-reload
-inside systemctl --no-block restart multicast-loopback caddy smbd gunicorn ros2_tactical_frog
+# as tacticalfrog-await-releases does when the last release arrives: its units and config.txt, then start them
+inside /opt/TacticalFrog/current/raspbian/install_system.sh --restart
 for unit in caddy gunicorn smbd ros2_tactical_frog; do
   for _ in $(seq 1 60); do inside systemctl is-active --quiet "$unit" && break; sleep 3; done
   inside systemctl is-active --quiet "$unit"
@@ -210,7 +209,10 @@ printf '[Unit]\nConditionPathExists=|/boot/firmware/userconf.txt\nConditionPathE
   > "$r/etc/systemd/system/userconfig.service.d/tacticalfrog.conf"
 grep -q 'init=/usr/lib/raspberrypi-sys-mods/firstboot' "$r/boot/firmware/cmdline.txt" ||
   { echo "cmdline.txt has lost the first boot resize" >&2; false; }
-grep -q '^# BEGIN TacticalFrog' "$r/boot/firmware/config.txt" || { echo "config.txt wasn't set up" >&2; false; }
+cmp "$r/boot/firmware/config.txt" "$r/opt/TacticalFrog/current/raspbian/config.txt" ||
+  { echo "config.txt isn't the release's raspbian/config.txt" >&2; false; }
+# pi has a password, so the console and (once enabled) ssh can be logged in to
+grep -qE '^pi:\$' "$r/etc/shadow" || { echo "pi has no password" >&2; false; }
 grep -q 'rfkill.default_state=1' "$r/boot/firmware/cmdline.txt" || { echo "wifi would start blocked" >&2; false; }
 grep -qE '^127\.0\.0\.1[[:space:]]+localhost' "$r/etc/hosts" || { echo "/etc/hosts has no localhost" >&2; false; }
 grep -qE "^127\.0\.1\.1[[:space:]]+frog\$" "$r/etc/hosts" || { echo "/etc/hosts doesn't name the device" >&2; false; }

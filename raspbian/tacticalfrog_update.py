@@ -39,8 +39,6 @@ REPOS = {
 PARTNERS = ("orb_slam3", "OpenMVS")
 MIN_BATTERY = 50  # percent, unless charging
 CHARGING_AMPS = 0.02  # as www/js/battery.js: current above this (into the battery) is charging
-# as the await-releases script that bootstrap.sh installs
-SERVICES = ["multicast-loopback", "beep_server", "caddy", "smbd", "gunicorn", "ros2_tactical_frog"]
 UNIT = "tacticalfrog-update.service"
 STATUS = Path("/var/lib/tacticalfrog-update/status.json")  # the unit's StateDirectory, readable by pi
 LOCK = Path("/run/lock/tacticalfrog-update.lock")
@@ -356,8 +354,8 @@ def install():
     progress(f"Switching to TacticalFrog {tag}")
     for name in REPOS:
         switch(name, folders[name])
-    subprocess.run(["systemctl", "daemon-reload"], check=True)
-    subprocess.run(["systemctl", "--no-block", "restart"] + SERVICES, check=True)
+    # the new release's units (and config.txt, for the next reboot), then restart them
+    subprocess.run([str(current("TacticalFrog") / "raspbian" / "install_system.sh"), "--restart"], check=True)
     for name in REPOS:  # keep the new ones, and the ones they replaced to go back to
         prune(name, {folders[name].name, before[name]["folder"] or ""})
     set_status("done", f"Updated to TacticalFrog {tag}", version=version_name(tag),
